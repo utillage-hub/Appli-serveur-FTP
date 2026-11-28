@@ -77,6 +77,10 @@ l'application : aucun partage réseau n'est possible depuis une page web.
   Elle est signée avec `demo/cle-test.jks` (clé de test, publique, à ne jamais réutiliser
   pour une vraie application) : chaque nouvelle version s'installe par-dessus la précédente.
   Son bouton « Copier le rapport » donne l'état complet à coller dans une conversation.
+- **Dans un navigateur (artefact)** : `python3 demo/artefact/construire.py` assemble une page
+  autonome à partir de `web/` et de la page de l'appli de test, avec un pont simulé
+  (`demo/artefact/demo.js`). Mode démo seulement : une page web ne peut pas ouvrir de port.
+  Publiée sur claude.ai : « Transfert de fichiers » (artefact `122e16ca-c62c-40e5-8b16-ff19398fca17`).
 
 ## Sécurité
 

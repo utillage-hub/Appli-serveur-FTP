@@ -27,7 +27,8 @@ function demoInit(){
   const v=document.getElementById('versions');
   try{ if(window.NBDemo) v.textContent='Module '+NBDemo.version()+' · '+NBDemo.android(); }catch(e){}
   document.getElementById('bRapport').addEventListener('click',function(){ clipCopy(demoRapport()); });
-  document.getElementById('bReglages').addEventListener('click',function(){ try{ NBDemo.reglages(); }catch(e){ toast('Indisponible.'); } });
+  const r=document.getElementById('bReglages');   // absent de l'artefact
+  if(r) r.addEventListener('click',function(){ try{ NBDemo.reglages(); }catch(e){ toast('Indisponible.'); } });
 }
 
 function demoRapport(){
