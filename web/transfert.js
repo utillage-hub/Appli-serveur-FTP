@@ -1,0 +1,557 @@
+// Écran « Transfert de fichiers » : parcours en trois étapes, code QR, liste du dossier
+// partagé, client FTP et vérification point par point.
+// Dépend de : esc, el, store, parse, fmt, toast, clipCopy, haptic, qrSvg.
+// Dépend du pont natif window.NB, décrit dans PONT.md.
+
+function ftAnim(){
+  return '<div class="ftanim"><svg viewBox="0 0 320 120" role="img" aria-label="Le téléphone ouvre un partage, l\'ordinateur s\'y connecte par le Wi-Fi, les fichiers circulent">'+
+    // téléphone
+    '<g class="fa-tel"><rect x="16" y="26" width="46" height="74" rx="7" fill="var(--chip)" stroke="var(--fg)" stroke-width="2"/>'+
+    '<rect x="21" y="34" width="36" height="54" rx="2" fill="var(--card)"/>'+
+    '<circle class="fa-led" cx="39" cy="94" r="3.2" fill="var(--muted)"/>'+
+    '<rect class="fa-qr" x="27" y="42" width="22" height="22" fill="var(--fg)" opacity="0"/>'+
+    '<rect class="fa-qr" x="30" y="45" width="6" height="6" fill="var(--card)" opacity="0"/>'+
+    '<rect class="fa-qr" x="40" y="45" width="6" height="6" fill="var(--card)" opacity="0"/>'+
+    '<rect class="fa-qr" x="30" y="55" width="6" height="6" fill="var(--card)" opacity="0"/></g>'+
+    // ondes
+    '<g class="fa-ondes" fill="none" stroke="var(--red)" stroke-width="2.4" stroke-linecap="round">'+
+    '<path class="fa-o1" d="M78 63 a16 16 0 0 1 0 -22"/><path class="fa-o2" d="M90 70 a28 28 0 0 1 0 -36"/>'+
+    '<path class="fa-o3" d="M102 77 a40 40 0 0 1 0 -50"/></g>'+
+    // ordinateur
+    '<g class="fa-pc"><rect x="196" y="28" width="92" height="58" rx="5" fill="var(--chip)" stroke="var(--fg)" stroke-width="2"/>'+
+    '<rect x="202" y="34" width="80" height="44" rx="2" fill="var(--card)"/>'+
+    '<path d="M182 100 h120 l-10 -14 h-100 z" fill="var(--chip)" stroke="var(--fg)" stroke-width="2" stroke-linejoin="round"/></g>'+
+    // fichier qui voyage
+    '<g class="fa-fic"><rect x="-9" y="-11" width="18" height="22" rx="2" fill="var(--card)" stroke="var(--red)" stroke-width="2"/>'+
+    '<path d="M-5 -5 h10 M-5 0 h10 M-5 5 h6" stroke="var(--red)" stroke-width="1.6" stroke-linecap="round"/></g>'+
+    '</svg><div class="ftpas3">'+
+    '<span data-t="1"><b>1</b> Tu ouvres le partage</span>'+
+    '<span data-t="2"><b>2</b> En face, on scanne ou on tape l\'adresse</span>'+
+    '<span data-t="3"><b>3</b> Les fichiers passent</span></div></div>';
+}
+
+function ftUrl(etat){
+  if(!etat||!etat.adresses||!etat.adresses.length) return '';
+  return etat.portWeb ? 'http://'+etat.adresses[0]+':'+etat.portWeb
+                      : 'ftp://'+etat.adresses[0]+':'+etat.port;
+}
+
+function ftpAppel(nom,arg){ try{ const P=window.NB; if(!P||typeof P[nom]!=='function') return null;
+  return arg===undefined?P[nom]():P[nom](arg); }catch(e){ return null; } }
+function ftpJson(nom,arg){ const r=ftpAppel(nom,arg); if(r==null) return null;
+  try{ return JSON.parse(r); }catch(e){ return null; } }
+const octets=o=>{ o=+o; if(!isFinite(o)||o<0) return '—';
+  if(o<1024) return o+' o'; if(o<1048576) return fmt(o/1024,1)+' ko';
+  if(o<1073741824) return fmt(o/1048576,1)+' Mo'; return fmt(o/1073741824,2)+' Go'; };
+const FT_DEF={port:2121,utilisateur:'caisse',motDePasse:'outils',ecriture:true};
+function ftReglages(){ let r={}; try{ r=JSON.parse(store('ftCfg')||'{}')||{}; }catch(e){ r={}; }
+  return Object.assign({},FT_DEF,r); }
+function ftClient(){ let r={}; try{ r=JSON.parse(store('ftCli')||'{}')||{}; }catch(e){ r={}; }
+  return Object.assign({hote:'',port:21,utilisateur:'',motDePasse:'',chemin:''},r); }
+
+// ---------- Base documentaire informatique ----------
+// Paires du RJ45 dans l'ordre des broches, pour les deux codes de couleur.
+const RJ_B=[['1','Blanc-orange','#f0f0ee','#e8762c'],['2','Orange','#e8762c',''],['3','Blanc-vert','#f0f0ee','#3a9a4e'],
+ ['4','Bleu','#2f6fd0',''],['5','Blanc-bleu','#f0f0ee','#2f6fd0'],['6','Vert','#3a9a4e',''],
+ ['7','Blanc-marron','#f0f0ee','#8a5a32'],['8','Marron','#8a5a32','']];
+const RJ_A=[['1','Blanc-vert','#f0f0ee','#3a9a4e'],['2','Vert','#3a9a4e',''],['3','Blanc-orange','#f0f0ee','#e8762c'],
+ ['4','Bleu','#2f6fd0',''],['5','Blanc-bleu','#f0f0ee','#2f6fd0'],['6','Orange','#e8762c',''],
+ ['7','Blanc-marron','#f0f0ee','#8a5a32'],['8','Marron','#8a5a32','']];
+
+const RJ_CAT=[
+ ['Cat 5e','100 MHz','1 Gbit/s sur 100 m','Le minimum encore acceptable. Tient 2,5 Gbit/s sur une courte longueur.'],
+ ['Cat 6','250 MHz','1 Gbit/s sur 100 m · 10 Gbit/s sur 37 à 55 m','Le bon rapport prix/performance pour une maison ou un atelier.'],
+ ['Cat 6A','500 MHz','10 Gbit/s sur 100 m','Plus gros et plus raide : prévois des chemins de câbles et des rayons de courbure larges.'],
+ ['Cat 7 / 7A','600 à 1 000 MHz','10 Gbit/s sur 100 m','Normalisée avec les connecteurs GG45 ou TERA, pas avec le RJ45 : en pratique on reste en 6A.'],
+ ['Cat 8','2 000 MHz','25 à 40 Gbit/s sur 30 m','Pour relier deux baies de serveurs, pas pour câbler un bâtiment.']];
+const RJ_BLIND=[
+ ['U/UTP','Aucun blindage','Chez soi, en l\'absence de perturbation. Le moins cher, le plus souple.'],
+ ['F/UTP','Feuillard autour des 4 paires','Le standard en entreprise : bonne tenue aux parasites, mise à la terre nécessaire.'],
+ ['U/FTP','Feuillard autour de chaque paire','Limite la diaphonie : utile en Cat 6A et au-dessus.'],
+ ['S/FTP','Tresse générale + feuillard par paire','Atelier, local technique, proximité de variateurs et de machines à souder.']];
+const RJ_POE=[
+ ['802.3af (PoE)','15,4 W au port, 12,95 W utiles','Téléphone IP, point d\'accès simple, caméra fixe.'],
+ ['802.3at (PoE+)','30 W au port, 25,5 W utiles','Caméra motorisée, point d\'accès Wi-Fi 6, petit écran.'],
+ ['802.3bt type 3','60 W au port, 51 W utiles','Caméra chauffante, borne, écran d\'affichage.'],
+ ['802.3bt type 4','90 W au port, 71 W utiles','Éclairage LED piloté, client léger, borne de recharge de vélo.']];
+const RJ_ERR=[
+ ['Paires détorsadées trop loin','La torsade annule les parasites : au-delà de 13 mm détorsadés, la diaphonie grimpe et le lien tombe à 100 Mbit/s.'],
+ ['Câble souple en prise murale','Le multibrin ne tient pas dans un connecteur à déplacement d\'isolant. Monobrin pour le fixe, multibrin pour les cordons.'],
+ ['Rayon de courbure trop serré','Au minimum 4 fois le diamètre du câble en pose, 8 fois en traction. Une agrafe trop serrée suffit à écraser une paire.'],
+ ['Longé le long du 230 V','Garde 20 à 30 cm d\'écart, ou croise à 90°. Dans la même goulotte, il faut une cloison.'],
+ ['Plus de 100 m','90 m de câble fixe + 2 × 5 m de cordons. Au-delà, il faut un commutateur intermédiaire, pas une rallonge.'],
+ ['Pas de test','Un testeur de continuité ne vérifie que l\'ordre des fils. Pour un lien certifié il faut un testeur de performance.']];
+
+const FIB_TYPES=[
+ ['OS1 / OS2 monomode','9 / 125 µm','Jaune','Des dizaines de kilomètres, à 1310 et 1550 nm. OS2 pour l\'extérieur et les longues liaisons.'],
+ ['OM1 multimode','62,5 / 125 µm','Orange','Ancien. 1 Gbit/s sur 275 m, 10 Gbit/s sur 33 m.'],
+ ['OM2 multimode','50 / 125 µm','Orange','1 Gbit/s sur 550 m, 10 Gbit/s sur 82 m.'],
+ ['OM3 optimisé laser','50 / 125 µm','Turquoise','10 Gbit/s sur 300 m, à 850 nm. Le minimum dans une baie récente.'],
+ ['OM4 optimisé laser','50 / 125 µm','Turquoise ou violet','10 Gbit/s sur 400 à 550 m, 100 Gbit/s sur 150 m.'],
+ ['OM5 large bande','50 / 125 µm','Vert lime','Plusieurs longueurs d\'onde de 850 à 950 nm sur une seule fibre.']];
+const FIB_CONN=[
+ ['LC','Petit, à clip, en duplex','Le connecteur des baies et des modules SFP : deux fois plus dense que le SC.'],
+ ['SC','Carré, push-pull','Très répandu sur les boîtiers d\'arrivée fibre des opérateurs.'],
+ ['ST','Baïonnette ronde','Ancien, encore présent sur les réseaux industriels multimode.'],
+ ['FC','Vissé','Mesure et laboratoire : il ne bouge pas, même avec des vibrations.'],
+ ['MPO / MTP','12 à 24 fibres dans un seul corps','Liens 40 et 100 Gbit/s entre baies.']];
+const FIB_PERTE=[
+ ['Fibre monomode à 1310 nm','0,35 dB par km'],
+ ['Fibre monomode à 1550 nm','0,22 dB par km'],
+ ['Fibre multimode à 850 nm','environ 3 dB par km'],
+ ['Soudure par fusion','0,05 à 0,1 dB'],
+ ['Connecteur (paire de férules)','0,3 à 0,5 dB'],
+ ['Connecteur mécanique sur site','0,2 à 0,5 dB, et il vieillit moins bien qu\'une soudure']];
+const FIB_REG=[
+ ['Ne jamais regarder dans une fibre','L\'infrarouge ne se voit pas et la pupille ne se ferme pas. On contrôle avec une caméra ou un détecteur, jamais à l\'œil.'],
+ ['Nettoyer avant chaque connexion','Une poussière sur une férule de 9 µm suffit à couper la liaison. Stylo nettoyeur ou lingette non pelucheuse, à chaque branchement.'],
+ ['Rayon de courbure','30 mm au minimum sur une fibre classique, 10 à 15 mm sur une G.657 dite insensible aux courbures. Un coude trop serré fuit de la lumière.'],
+ ['APC ou UPC, pas les deux','Vert (APC, poli à 8°) et bleu (UPC, poli droit) ne se mélangent pas : les relier abîme les férules et renvoie le signal.'],
+ ['Budget optique','Puissance d\'émission − sensibilité du récepteur = marge disponible. On enlève les pertes de la fibre, des soudures et des connecteurs, et on garde 3 dB de réserve.']];
+
+const WIFI_NORMES=[
+ ['802.11b (1999)','2,4 GHz','11 Mbit/s','Historique. Ralentit tout le réseau s\'il reste un appareil en b.'],
+ ['802.11g (2003)','2,4 GHz','54 Mbit/s','Encore présent sur de vieux automates.'],
+ ['Wi-Fi 4 — 802.11n (2009)','2,4 et 5 GHz','600 Mbit/s','Première norme à plusieurs antennes (MIMO).'],
+ ['Wi-Fi 5 — 802.11ac (2013)','5 GHz','3,5 Gbit/s','Canaux larges de 80 et 160 MHz.'],
+ ['Wi-Fi 6 — 802.11ax (2019)','2,4 et 5 GHz','9,6 Gbit/s','Gère la foule : OFDMA, meilleure autonomie des objets connectés.'],
+ ['Wi-Fi 6E (2021)','ajoute 6 GHz','9,6 Gbit/s','Bande neuve, vide, mais qui traverse mal les murs.'],
+ ['Wi-Fi 7 — 802.11be (2024)','2,4, 5 et 6 GHz','46 Gbit/s','Canaux de 320 MHz, et un appareil peut utiliser deux bandes à la fois.']];
+const WIFI_BANDES=[
+ ['2,4 GHz','13 canaux en Europe, 3 seulement sans recouvrement : 1, 6 et 11','Traverse les murs, porte loin, mais saturée (Bluetooth, micro-ondes, caméras).'],
+ ['5 GHz','19 canaux de 20 MHz, dont une partie sous DFS','Le bon choix par défaut : rapide et moins encombrée. Le DFS impose de libérer le canal si un radar est détecté.'],
+ ['6 GHz','24 canaux de 20 MHz, bande récente','Vide, donc rapide, mais très atténuée par les murs : une borne par pièce.']];
+const WIFI_REG=[
+ ['Puissance autorisée en Europe','100 mW (20 dBm) PIRE en 2,4 GHz · 200 mW en intérieur sur 5 150 à 5 350 MHz · 1 W sur 5 470 à 5 725 MHz avec DFS et TPC.'],
+ ['Canaux 2,4 GHz','Ne prends que 1, 6 ou 11, et reste en 20 MHz. Un canal de 40 MHz en 2,4 GHz gêne tous les voisins et n\'apporte rien.'],
+ ['Débit réel','Compte 40 à 60 % du débit annoncé, partagé entre tous les appareils connectés à la borne.'],
+ ['Sécurité','WPA2-AES au minimum, WPA3 si tous les appareils suivent. WEP et WPS sont à désactiver : ils se cassent en quelques minutes.'],
+ ['Plusieurs bornes','Même nom de réseau (SSID), même mot de passe, canaux différents, et au moins 15 % de recouvrement pour que le passage d\'une borne à l\'autre soit propre.'],
+ ['Atelier métallique','Une cloison métallique arrête le 5 GHz. Mieux vaut plusieurs petites bornes qu\'une grosse, et du câble pour les relier.']];
+
+const LORA_SF=[
+ ['SF7','5 470 bit/s','La plus rapide, la plus courte : quelques centaines de mètres en ville.'],
+ ['SF8','3 125 bit/s','Compromis urbain.'],
+ ['SF9','1 760 bit/s','Réglage courant d\'un réseau maillé de chantier.'],
+ ['SF10','980 bit/s','Péri-urbain, 3 à 5 km.'],
+ ['SF11','440 bit/s','Campagne, jusqu\'à une dizaine de kilomètres.'],
+ ['SF12','250 bit/s','Portée maximale, mais un message met plusieurs secondes à passer.']];
+const LORA_REG=[
+ ['Bande et puissance','863 à 870 MHz en Europe, 25 mW (14 dBm) sur la plupart des sous-bandes, 500 mW (27 dBm) sur 869,4 à 869,65 MHz.'],
+ ['Cycle d\'utilisation','1 % du temps sur la bande principale : un message long en SF12 interdit d\'émettre pendant plusieurs minutes. 10 % sur la sous-bande à 500 mW.'],
+ ['Portée réaliste','2 à 5 km en ville, 10 à 15 km en terrain dégagé, plus de 100 km en vue directe depuis un point haut. L\'antenne et sa hauteur comptent plus que la puissance.'],
+ ['LoRaWAN','Réseau opéré par des passerelles reliées à Internet (The Things Network, Objenious). Il faut une couverture : c\'est le modèle des capteurs.'],
+ ['Meshtastic','Maillage libre, sans opérateur ni abonnement : chaque boîtier relaie les messages des autres, jusqu\'à 3 sauts par défaut, 7 au maximum. Messages texte et position GPS, chiffrés en AES-256, pilotés depuis le téléphone en Bluetooth.'],
+ ['Matériel courant','LilyGO T-Beam (GPS intégré), Heltec V3, RAK WisBlock, Seeed T1000-E. Compte 30 à 80 € par nœud, antenne comprise.'],
+ ['Ce que ça ne fait pas','Pas de voix, pas d\'images, pas d\'Internet. Quelques dizaines d\'octets par message : c\'est du texte court et des coordonnées, rien d\'autre.']];
+
+const IP_PRIV=[
+ ['10.0.0.0/8','10.0.0.0 à 10.255.255.255','16 777 214 adresses. Grandes entreprises, réseaux industriels.'],
+ ['172.16.0.0/12','172.16.0.0 à 172.31.255.255','1 048 574 adresses. Souvent utilisée par Docker.'],
+ ['192.168.0.0/16','192.168.0.0 à 192.168.255.255','65 534 adresses. Les box et les petits réseaux.'],
+ ['169.254.0.0/16','169.254.0.0 à 169.254.255.255','APIPA : l\'appareil s\'est attribué une adresse tout seul, faute de DHCP. C\'est un symptôme, pas un réglage.']];
+const IP_PORTS=[
+ ['20 / 21','FTP','Transfert de fichiers. 21 pour les commandes, 20 ou un port haut pour les données.'],
+ ['22','SSH / SFTP','Console à distance et transfert chiffré.'],
+ ['53','DNS','Traduit les noms en adresses. S\'il tombe, « plus d\'Internet » alors que le ping passe.'],
+ ['67 / 68','DHCP','Distribution automatique des adresses.'],
+ ['80 / 443','HTTP / HTTPS','Web. 443 est chiffré.'],
+ ['123','NTP','Heure réseau. Une heure fausse casse les certificats.'],
+ ['445','SMB','Partage de fichiers Windows.'],
+ ['502','Modbus TCP','Automates et supervision industrielle.'],
+ ['1883 / 8883','MQTT','Objets connectés. 8883 est chiffré.'],
+ ['3389','RDP','Bureau à distance Windows.']];
+const IP_DEP=[
+ ['1. Le lien physique','La LED du port est-elle allumée des deux côtés ? Pas de LED = câble, prise ou port. Change de cordon avant de chercher plus loin.'],
+ ['2. L\'adresse','<code>ipconfig</code> sous Windows, <code>ip a</code> sous Linux. Une adresse en 169.254.x.x veut dire que le DHCP n\'a pas répondu.'],
+ ['3. La passerelle','<code>ping</code> de l\'adresse de la box ou du routeur. Si ça ne passe pas, le problème est dans le réseau local.'],
+ ['4. L\'extérieur','<code>ping 1.1.1.1</code>. Ça passe ? Alors le routage va jusqu\'à Internet.'],
+ ['5. Les noms','<code>ping www.example.com</code>. L\'adresse passe mais pas le nom : c\'est le DNS.'],
+ ['6. Le chemin','<code>tracert</code> ou <code>traceroute</code> montre où ça s\'arrête. <code>nslookup</code> interroge directement un serveur DNS.']];
+
+// Brochage d'un connecteur RJ45 : la fiche vue de face, clip en dessous, broche 1 à gauche.
+function rjSVG(code){
+  const L=code==='A'?RJ_A:RJ_B, W=300, H=86, bx=46, by=10, bw=214, bh=50, pas=bw/8;
+  let fils='';
+  L.forEach(function(f,i){
+    const x=bx+pas*i+2.2, w=pas-4.4;
+    fils+=`<rect x="${x.toFixed(1)}" y="${by+7}" width="${w.toFixed(1)}" height="${bh-14}" fill="${f[2]}" stroke="#2a2522" stroke-width=".7" rx="1.5"/>`;
+    if(f[3]) fils+=`<rect x="${x.toFixed(1)}" y="${(by+7+(bh-14)*0.26).toFixed(1)}" width="${w.toFixed(1)}" height="${((bh-14)*0.16).toFixed(1)}" fill="${f[3]}"/>`
+                 + `<rect x="${x.toFixed(1)}" y="${(by+7+(bh-14)*0.58).toFixed(1)}" width="${w.toFixed(1)}" height="${((bh-14)*0.16).toFixed(1)}" fill="${f[3]}"/>`;
+    fils+=`<text x="${(x+w/2).toFixed(1)}" y="${by+bh+14}" text-anchor="middle" class="rjnum">${f[0]}</text>`;
+  });
+  return `<svg viewBox="0 0 ${W} ${H}" class="rjsvg" role="img" aria-label="Brochage T568${code}, broche 1 à gauche">`
+    + `<rect x="${bx-4}" y="${by}" width="${bw+8}" height="${bh}" rx="3" class="rjbody"/>`
+    + `<path d="M${bx+bw*0.38} ${by+bh} h${(bw*0.24).toFixed(1)} v8 h-${(bw*0.24).toFixed(1)} z" class="rjclip"/>`
+    + fils
+    + `<text x="${bx-10}" y="${by+bh/2}" text-anchor="end" dominant-baseline="middle" class="rjcode">T568${code}</text></svg>`;
+}
+// Le même brochage en toutes lettres : c'est ce qu'on lit en sertissant.
+function rjTable(){
+  const pastille=f=>`<span class="rjp" style="background:${f[2]}">`+(f[3]?`<i style="background:${f[3]}"></i>`:'')+`</span>`;
+  return '<div class="tbl nettbl rjtbl"><table><thead><tr><th>Broche</th><th>T568B</th><th>T568A</th></tr></thead><tbody>'
+    + RJ_B.map(function(f,i){ const a=RJ_A[i];
+        return '<tr><td class="rjb">'+f[0]+'</td><td>'+pastille(f)+esc(f[1])+'</td><td>'+pastille(a)+esc(a[1])+'</td></tr>'; }).join('')
+    + '</tbody></table></div>';
+}
+// Les trois canaux qui ne se recouvrent pas en 2,4 GHz
+function wifiCanaux(){
+  const W=330,H=78,x0=26,x1=316,y=46;
+  let g='';
+  for(let c=1;c<=13;c++){ const x=x0+(x1-x0)*(c-1)/12;
+    const fort=(c===1||c===6||c===11);
+    g+=`<line x1="${x.toFixed(1)}" y1="${y}" x2="${x.toFixed(1)}" y2="${y+6}" class="wfk${fort?' on':''}"/>`
+     + `<text x="${x.toFixed(1)}" y="${y+17}" text-anchor="middle" class="wfn${fort?' on':''}">${c}</text>`;
+    if(fort){ const l=(x1-x0)*22/(13*5);
+      g+=`<path d="M${(x-l).toFixed(1)} ${y} q${l.toFixed(1)} -30 ${l.toFixed(1)} -30 q0 0 ${l.toFixed(1)} 30 z" class="wfb"/>`
+       + `<text x="${x.toFixed(1)}" y="${y-34}" text-anchor="middle" class="wfl">${c}</text>`; }
+  }
+  return `<svg viewBox="0 0 ${W} ${H}" class="wfsvg" role="img" aria-label="Canaux 1, 6 et 11 en 2,4 GHz">`
+    + `<line x1="${x0-8}" y1="${y}" x2="${x1+8}" y2="${y}" class="wfax"/>${g}`
+    + `<text x="${x0-8}" y="${y+28}" class="wfc">2,412 GHz</text><text x="${x1+8}" y="${y+28}" text-anchor="end" class="wfc">2,472 GHz</text></svg>`;
+}
+const tbl=(cols,rows)=>'<div class="tbl nettbl"><table><thead><tr>'+cols.map(function(c){ return '<th>'+esc(c)+'</th>'; }).join('')+
+  '</tr></thead><tbody>'+rows.map(function(r){ return '<tr>'+r.map(function(v){ return '<td>'+v+'</td>'; }).join('')+'</tr>'; }).join('')+'</tbody></table></div>';
+const defs=l=>'<div class="tbl ctt"><table><tbody>'+l.map(function(r){ return '<tr><td>'+esc(r[0])+'</td><td>'+r[1]+'</td></tr>'; }).join('')+'</tbody></table></div>';
+
+function netDoc(sec,hote){
+  if(sec==='rj45'){
+    hote.append(el('<section class="card"><h2>Les huit fils, dans l\'ordre</h2>'+
+      '<p class="hint" style="margin:0">Deux codes de couleur existent, T568A et T568B. Peu importe lequel tu choisis : ce qui compte, c\'est d\'avoir le même aux deux bouts. En France, le B est le plus répandu.</p>'+
+      rjSVG('B')+rjSVG('A')+rjTable()+
+      '<p class="note">Les paires 1-2 et 3-6 portent le 100 Mbit/s ; en gigabit, les quatre paires travaillent. C\'est pourquoi un câble à deux paires « marche » en 100 Mbit/s et jamais en 1 Gbit/s.</p></section>'));
+    hote.append(el('<section class="card"><h2>Droit, croisé, et pourquoi on ne croise plus</h2>'+
+      defs([['Câble droit','Même code aux deux extrémités. C\'est le câble normal : poste vers prise, prise vers commutateur.'],
+        ['Câble croisé','T568A d\'un côté, T568B de l\'autre. Il servait à relier deux ordinateurs ou deux commutateurs directement.'],
+        ['Auto-MDI/X','Depuis le gigabit, tout port détecte et inverse tout seul. Le câble croisé ne sert plus qu\'à du vieux matériel.'],
+        ['Longueur maximale','90 m de câble fixe plus 2 × 5 m de cordons, soit 100 m. Au-delà, il faut un commutateur intermédiaire ou de la fibre.']])+'</section>'));
+    hote.append(el('<section class="card"><h2>Quelle catégorie choisir</h2>'+
+      tbl(['Catégorie','Bande passante','Débit tenu','Pour quoi'],RJ_CAT.map(function(r){ return [esc(r[0]),esc(r[1]),esc(r[2]),esc(r[3])]; }))+
+      '<h3 class="bmfam">Blindage</h3>'+
+      tbl(['Sigle','Ce qu\'il y a dedans','Où l\'employer'],RJ_BLIND.map(function(r){ return [esc(r[0]),esc(r[1]),esc(r[2])]; }))+
+      '<p class="note">Le sigle se lit : blindage général / blindage des paires. U = aucun, F = feuillard, S = tresse. Un câble blindé non relié à la terre est moins bon qu\'un câble non blindé.</p></section>'));
+    hote.append(el('<section class="card"><h2>Alimentation par le câble (PoE)</h2>'+
+      tbl(['Norme','Puissance','Exemples'],RJ_POE.map(function(r){ return [esc(r[0]),esc(r[1]),esc(r[2])]; }))+
+      '<p class="note">L\'écart entre les deux puissances, c\'est ce que le câble dissipe en chaleur sur 100 m. En Cat 5e, un faisceau serré de câbles en PoE++ chauffe : espace-les ou monte en Cat 6A.</p></section>'));
+    hote.append(el('<section class="card"><h2>Les six erreurs qui font tomber un lien</h2>'+defs(RJ_ERR)+'</section>'));
+    return;
+  }
+  if(sec==='fibre'){
+    hote.append(el('<section class="card"><h2>Monomode ou multimode</h2>'+
+      '<p class="hint" style="margin:0">Le monomode a un cœur de 9 µm et un seul chemin pour la lumière : il va loin. Le multimode a un cœur de 50 µm, plusieurs chemins, des émetteurs bon marché : il va vite mais pas loin.</p>'+
+      tbl(['Type','Cœur / gaine','Couleur','Portée et longueurs d\'onde'],FIB_TYPES.map(function(r){ return r.map(esc); }))+
+      '<p class="note">La couleur de la gaine est une convention, pas une obligation : vérifie toujours le marquage imprimé sur le câble.</p></section>'));
+    hote.append(el('<section class="card"><h2>Connecteurs</h2>'+
+      tbl(['Modèle','Forme','Où on le trouve'],FIB_CONN.map(function(r){ return r.map(esc); }))+
+      '<p class="note">Le polissage compte autant que la forme : <b>UPC</b> (corps bleu) est poli droit, <b>APC</b> (corps vert) à 8°. On ne relie jamais un APC à un UPC.</p></section>'));
+    hote.append(el('<section class="card"><h2>Ce que la lumière perd en route</h2>'+
+      tbl(['Élément','Perte'],FIB_PERTE.map(function(r){ return r.map(esc); }))+
+      '<p class="note">Exemple : 3 km de monomode à 1310 nm (1,05 dB), deux soudures (0,2 dB) et deux paires de connecteurs (0,8 dB) font environ 2 dB. Avec un module qui émet à −8 dBm et reçoit jusqu\'à −20 dBm, il reste 10 dB de marge : largement de quoi vieillir.</p></section>'));
+    hote.append(el('<section class="card"><h2>Les règles à ne pas oublier</h2>'+defs(FIB_REG)+'</section>'));
+    return;
+  }
+  if(sec==='wifi'){
+    hote.append(el('<section class="card"><h2>Les normes, de la plus vieille à la plus récente</h2>'+
+      tbl(['Norme','Bandes','Débit théorique','Ce qu\'elle apporte'],WIFI_NORMES.map(function(r){ return r.map(esc); }))+
+      '<p class="note">Le débit annoncé est la somme de tous les flux dans des conditions parfaites. En vrai, compte 40 à 60 %, partagés entre tous les appareils de la borne.</p></section>'));
+    hote.append(el('<section class="card"><h2>Trois canaux seulement en 2,4 GHz</h2>'+
+      '<p class="hint" style="margin:0">Treize canaux affichés, mais chacun déborde sur ses voisins. Seuls 1, 6 et 11 ne se marchent pas dessus.</p>'+
+      wifiCanaux()+
+      tbl(['Bande','Canaux','Ce qu\'il faut savoir'],WIFI_BANDES.map(function(r){ return r.map(esc); }))+'</section>'));
+    hote.append(el('<section class="card"><h2>Régler une installation</h2>'+defs(WIFI_REG)+'</section>'));
+    return;
+  }
+  if(sec==='radio'){
+    hote.append(el('<section class="card"><h2>LoRa : loin, lentement, sans abonnement</h2>'+
+      '<p class="hint" style="margin:0">Là où le Wi-Fi porte à 30 m et la 4G demande un réseau, LoRa envoie quelques octets à plusieurs kilomètres avec une pile. C\'est la radio des capteurs et des équipes hors couverture.</p>'+
+      tbl(['Facteur d\'étalement','Débit','Portée typique'],LORA_SF.map(function(r){ return r.map(esc); }))+
+      '<p class="note">Monter d\'un facteur double à peu près le temps d\'émission : on gagne en portée ce qu\'on perd en débit et en autonomie.</p></section>'));
+    hote.append(el('<section class="card"><h2>Ce que la loi et la physique imposent</h2>'+defs(LORA_REG)+'</section>'));
+    hote.append(el('<section class="card"><h2>Meshtastic en pratique</h2>'+
+      defs([['Ce qu\'il faut','Deux boîtiers minimum, un téléphone par personne, l\'application Meshtastic en Bluetooth. Pas de carte SIM, pas de serveur, pas d\'abonnement.'],
+        ['Mise en route','Flasher le firmware depuis le site officiel, choisir la région EU_868, définir un canal et sa clé, partager le QR code du canal aux autres boîtiers.'],
+        ['Sur un chantier','Un nœud sur un point haut (grue, algeco, mât) relaie toute la zone. Les autres restent dans les poches.'],
+        ['Autonomie','Une batterie 18650 tient de 1 à 3 jours en veille active, plusieurs semaines pour un nœud en mode routeur économe avec un petit panneau solaire.'],
+        ['Les limites','Texte et position, rien d\'autre. Un message peut mettre plusieurs secondes et n\'est pas garanti : ce n\'est pas un talkie-walkie, et encore moins un téléphone de secours.']])+'</section>'));
+    return;
+  }
+  if(sec==='ip'){
+    hote.append(el('<section class="card" id="ipCard"><h2>Masque, réseau, nombre de machines</h2>'+
+      '<p class="hint" style="margin:0">Entre une adresse et un préfixe : le réseau, la plage utilisable et la diffusion se déduisent.</p>'+
+      '<div class="ccin"><label class="ccf" for="ipA"><span class="ccl">Adresse IP</span>'+
+        '<input id="ipA" inputmode="decimal" autocomplete="off" spellcheck="false" value="192.168.1.50"></label>'+
+        '<label class="ccf" for="ipM"><span class="ccl">Préfixe</span><select id="ipM"></select></label></div>'+
+      '<div class="ccres" id="ipRes" aria-live="polite"></div>'+
+      '<p class="note">Le masque dit où s\'arrête le réseau et où commencent les machines. Deux appareils ne se parlent directement que s\'ils tombent dans le même réseau ; sinon tout passe par la passerelle.</p></section>'));
+    const sel=hote.querySelector('#ipM'), zr=hote.querySelector('#ipRes'), za=hote.querySelector('#ipA');
+    let opts=''; for(let i=8;i<=30;i++){ const m=[0,0,0,0]; for(let b=0;b<32;b++) if(b<i) m[b>>3]|=128>>(b&7);
+      opts+='<option value="'+i+'"'+(i===24?' selected':'')+'>/'+i+' — '+m.join('.')+'</option>'; }
+    sel.innerHTML=opts;
+    function calcIp(){
+      const p=za.value.trim().split('.').map(Number), n=+sel.value;
+      if(p.length!==4||p.some(function(x){ return !isFinite(x)||x<0||x>255; })){
+        zr.innerHTML='<p class="ccvide">Donne une adresse du genre 192.168.1.50.</p>'; return; }
+      const ip=((p[0]<<24)>>>0)+(p[1]<<16)+(p[2]<<8)+p[3];
+      const masque=n===0?0:(0xFFFFFFFF<<(32-n))>>>0;
+      const res=(ip&masque)>>>0, dif=(res|(~masque>>>0))>>>0, nb=Math.pow(2,32-n)-2;
+      const txt=function(v){ return [(v>>>24)&255,(v>>>16)&255,(v>>>8)&255,v&255].join('.'); };
+      const li=function(l,v,u){ return '<div class="ccr"><span class="ccrl">'+esc(l)+'</span><strong>'+esc(v)+(u?' <i>'+esc(u)+'</i>':'')+'</strong></div>'; };
+      zr.innerHTML=li('Masque',txt(masque))+li('Adresse du réseau',txt(res))+
+        li('Première machine',txt(res+1))+li('Dernière machine',txt(dif-1))+
+        li('Diffusion',txt(dif))+li('Machines possibles',fmt(nb,0));
+    }
+    za.addEventListener('input',calcIp); sel.addEventListener('change',calcIp); calcIp();
+    hote.append(el('<section class="card"><h2>Les adresses qu\'on peut utiliser chez soi</h2>'+
+      tbl(['Plage','De … à …','Ce qu\'elle vaut'],IP_PRIV.map(function(r){ return r.map(esc); }))+
+      '<p class="note">Ces adresses ne sortent jamais sur Internet : la box les traduit (NAT). C\'est pour cela que deux réseaux domestiques peuvent utiliser 192.168.1.0 sans se gêner — mais pas deux réseaux qu\'on relie par un VPN.</p></section>'));
+    hote.append(el('<section class="card"><h2>Les ports qu\'on croise tout le temps</h2>'+
+      tbl(['Port','Service','À quoi il sert'],IP_PORTS.map(function(r){ return r.map(esc); }))+'</section>'));
+    hote.append(el('<section class="card"><h2>Dépanner dans l\'ordre</h2>'+defs(IP_DEP)+
+      '<p class="note">Chaque étape élimine une couche. En sautant des étapes, on change la box alors que le câble est pincé derrière le meuble.</p></section>'));
+    return;
+  }
+}
+
+
+
+function ftCard(){
+  const dispo=typeof NB!=='undefined'&&NB&&typeof NB.ftpDemarrer==='function';
+  const c=ftReglages(), k=ftClient();
+  const champ=(id,lib,val,type,ph)=>'<label class="ccf" for="'+id+'"><span class="ccl">'+esc(lib)+'</span>'+
+    '<input id="'+id+'" type="'+(type||'text')+'" autocomplete="off" autocapitalize="none" spellcheck="false" value="'+esc(val==null?'':String(val))+'"'+(ph?' placeholder="'+esc(ph)+'"':'')+'></label>';
+  return '<section class="card" id="ftCard"><h2>Transfert de fichiers</h2>'+
+  (dispo?'':'<p class="ccwarn">Cet écran a besoin de l\'application Android : seule elle peut ouvrir un partage sur le réseau. Dans le navigateur, les réglages se préparent mais le partage ne démarre pas.</p>')+
+  '<div class="seg ftmode" role="group" aria-label="Sens du transfert">'+
+    '<button data-md="rec" aria-pressed="true">Partager depuis ce téléphone</button>'+
+    '<button data-md="env" aria-pressed="false">Déposer sur un serveur</button></div>'+
+
+  // ----- recevoir -----
+  '<div class="ftvue" data-md="rec">'+
+    '<ol class="ftetapes"><li><b>1</b><span>Tu ouvres le partage</span></li>'+
+      '<li><b>2</b><span>En face, on scanne le code</span></li>'+
+      '<li><b>3</b><span>Les fichiers passent dans le navigateur</span></li></ol>'+
+    '<p class="hint ftsimple">Rien à installer en face : un appareil photo et un navigateur suffisent. Les deux appareils doivent être sur le même Wi-Fi.</p>'+
+    '<div class="ftetat" id="ftEtat"></div>'+
+    '<button class="ftgo" id="ftGo" type="button"></button>'+
+    '<div class="ftdiag" id="ftDiag"></div>'+
+    '<div class="ftmode-aide" id="ftAide"></div>'+
+    '<details class="sec ftsec"><summary>Réglages du partage</summary><div class="secb">'+
+      '<div class="ccin">'+champ('ftPort','Port',c.port)+champ('ftUser','Identifiant',c.utilisateur)+champ('ftPass','Mot de passe',c.motDePasse)+'</div>'+
+      '<label class="ftcase"><input type="checkbox" id="ftEcr"'+(c.ecriture?' checked':'')+'> <span>Autoriser le dépôt de fichiers (sinon le partage est en lecture seule)</span></label>'+
+      '<p class="note">Laisser l\'identifiant et le mot de passe vides ouvre le partage à tout le monde sur le réseau. Le port doit rester au-dessus de 1024.</p>'+
+    '</div></details>'+
+  '</div>'+
+
+  // ----- envoyer -----
+  '<div class="ftvue" data-md="env" hidden>'+
+    '<p class="hint" style="margin:0"><b>À n\'utiliser que si un serveur FTP tourne déjà en face</b> (un NAS, une machine, un ordinateur configuré). Pour envoyer à quelqu\'un qui n\'a rien installé, reviens sur « Partager depuis ce téléphone » : il lui suffira de scanner le code.</p>'+
+    '<div class="ccin">'+champ('ftcHote','Adresse du serveur',k.hote,'text','192.168.1.20')+champ('ftcPort','Port',k.port)+'</div>'+
+    '<div class="ccin">'+champ('ftcUser','Identifiant',k.utilisateur)+champ('ftcPass','Mot de passe',k.motDePasse,'password')+champ('ftcDir','Dossier distant',k.chemin,'text','/')+'</div>'+
+    '<div class="ftacts"><button class="btn" type="button" data-a="tester">Tester la connexion</button>'+
+      '<button class="btn solid" type="button" data-a="envoyer">Envoyer les fichiers cochés</button></div>'+
+    '<p class="ftmsg" id="ftcMsg"></p>'+
+    '<div class="ftdist" id="ftcDist"></div>'+
+  '</div>'+
+
+  // ----- dossier commun -----
+  '<div class="fthead"><h3>Dossier partagé</h3><button class="btn" type="button" data-a="ajouter">Ajouter des fichiers</button></div>'+
+  '<p class="note" id="ftDossier"></p>'+
+  '<div class="ftliste" id="ftListe"></div>'+
+  '<details class="sec ftsec"><summary>Journal du partage</summary><div class="secb"><div class="ftlog" id="ftLog"></div></div></details>'+
+  '<details class="sec ftsec"><summary>Ça ne marche pas : vérifier point par point</summary><div class="secb">'+
+    '<button class="btn" type="button" data-a="diag">Lancer la vérification</button>'+
+    '<div class="ftcheck" id="ftCheck"></div>'+
+    '<p class="note">La vérification regarde ce que l\'application voit : le pont avec Android, l\'adresse Wi-Fi, le port, la page navigateur et le dossier. Dis-moi ce qui s\'affiche en rouge, c\'est là qu\'il faut chercher.</p>'+
+  '</div></details>'+
+  '</section>';
+}
+
+function ftBind(view){
+  const card=view.querySelector('#ftCard'); if(!card) return;
+  const dispo=typeof NB!=='undefined'&&NB&&typeof NB.ftpDemarrer==='function';
+  const zEtat=card.querySelector('#ftEtat'), bGo=card.querySelector('#ftGo'), zAide=card.querySelector('#ftAide'),
+        zListe=card.querySelector('#ftListe'), zLog=card.querySelector('#ftLog'), zDoss=card.querySelector('#ftDossier'),
+        zMsg=card.querySelector('#ftcMsg'), zDist=card.querySelector('#ftcDist');
+  let mode=store('ftMode')==='env'?'env':'rec', etat=null, coches={};
+
+  function lireReglages(){
+    const c={port:Math.round(parse(card.querySelector('#ftPort').value))||FT_DEF.port,
+      utilisateur:card.querySelector('#ftUser').value.trim(),
+      motDePasse:card.querySelector('#ftPass').value,
+      ecriture:card.querySelector('#ftEcr').checked};
+    if(c.port<1024||c.port>65535) c.port=FT_DEF.port;
+    store('ftCfg',JSON.stringify(c)); return c;
+  }
+  function lireClient(){
+    const k={hote:card.querySelector('#ftcHote').value.trim(),
+      port:Math.round(parse(card.querySelector('#ftcPort').value))||21,
+      utilisateur:card.querySelector('#ftcUser').value.trim(),
+      motDePasse:card.querySelector('#ftcPass').value,
+      chemin:card.querySelector('#ftcDir').value.trim()};
+    store('ftCli',JSON.stringify(k)); return k;
+  }
+
+  function rafraichir(){
+    etat=dispo?ftpJson('ftpEtat'):null;
+    const actif=!!(etat&&etat.actif);
+    card.classList.toggle('ouvert',actif);
+    bGo.textContent=actif?'Fermer le partage':'Ouvrir le partage';
+    bGo.className='ftgo'+(actif?' stop':'');
+    bGo.disabled=!dispo;
+    if(!etat){
+      zEtat.innerHTML='<p class="ftoff">Partage indisponible hors de l\'application Android.</p>';
+      zAide.innerHTML=ftAnim(); zDoss.textContent=''; zListe.innerHTML=''; zLog.innerHTML='';
+      return;
+    }
+    const ad=etat.adresses||[], c=ftReglages();
+    if(actif){
+      const url=ftUrl(etat), ftp=ad.length?('ftp://'+ad[0]+':'+etat.port):'';
+      const site=!!etat.portWeb;
+      zEtat.innerHTML='<div class="ftlive"><span class="ftpuce"></span>Partage ouvert</div>'+
+        (url?'<div class="ftqr">'+qrSvg(url,190)+'<p>Scanne ce code avec l\'appareil photo d\'en face.</p></div>':'')+
+        '<button class="ftadr" type="button" data-a="copier" title="Copier l\'adresse">'+esc(url||'(en attente du Wi-Fi)')+'</button>'+
+        (site&&ftp?'<p class="note">Pour un logiciel FTP : <b>'+esc(ftp)+'</b></p>':'')+
+        (ad.length>1?'<p class="note">Autres adresses : '+ad.slice(1).map(a=>esc((site?'http://':'ftp://')+a+':'+(site?etat.portWeb:etat.port))).join(' · ')+'</p>':'')+
+        '<div class="ftkpi"><div><span>Identifiant</span><b>'+esc(c.utilisateur||'(aucun)')+'</b></div>'+
+        '<div><span>Mot de passe</span><b>'+esc(c.motDePasse||'(aucun)')+'</b></div>'+
+        '<div><span>Reçus</span><b>'+etat.recus+'</b></div>'+
+        '<div><span>Envoyés</span><b>'+etat.envoyes+'</b></div></div>';
+      zAide.innerHTML=ftAnim()+'<ol class="ftpas"><li>L\'ordinateur et ce téléphone doivent être sur <b>le même Wi-Fi</b>.</li>'+
+        (site
+          ? '<li>Scanne le code ci-dessus, ou tape <b>'+esc(url)+'</b> dans n\'importe quel navigateur.</li>'+
+            '<li>Une page s\'ouvre : dépose tes fichiers, ou touche un nom pour le récupérer. Rien à installer.</li>'+
+            '<li>L\'identifiant et le mot de passe ne servent qu\'au mode FTP, pour un logiciel comme l\'Explorateur Windows.</li>'
+          : '<li>Sur l\'ordinateur, ouvre l\'<b>Explorateur de fichiers</b> (ou le Finder : Aller → Se connecter au serveur).</li>'+
+            '<li>Colle <b>'+esc(url)+'</b> dans la barre d\'adresse et valide.</li>'+
+            '<li>Saisis l\'identifiant et le mot de passe ci-dessus, puis glisse tes fichiers.</li>')+'</ol>';
+    } else {
+      zEtat.innerHTML='<p class="ftoff">Partage fermé. Ouvre-le pour que l\'ordinateur puisse déposer ou prendre des fichiers.</p>';
+      zAide.innerHTML=ftAnim();
+    }
+    zDoss.textContent=(etat.prive?'Dossier de l\'application : ':'Dossier : ')+etat.dossier+
+      (etat.prive?' — les fichiers reçus s\'ouvrent depuis la liste ci-dessous.':'');
+    const f=etat.fichiers||[];
+    zListe.innerHTML=f.length?f.map(function(x){
+      return '<div class="ftf"><span class="ftfn">'+(x.taille<0?'<b>[dossier]</b> ':'')+esc(x.nom)+
+        '<i>'+(x.taille<0?'':octets(x.taille))+'</i></span>'+
+        '<span class="ftfa">'+(x.taille<0?'':
+          '<label class="ftcase"><input type="checkbox" data-ck="'+esc(x.nom)+'"'+(coches[x.nom]?' checked':'')+'><span>Envoyer</span></label>'+
+          '<button class="btn" type="button" data-f="ouvrir" data-n="'+esc(x.nom)+'">Ouvrir</button>'+
+          '<button class="btn" type="button" data-f="partager" data-n="'+esc(x.nom)+'">Partager</button>'+
+          '<button class="btn danger" type="button" data-f="suppr" data-n="'+esc(x.nom)+'">Supprimer</button>')+'</span></div>';
+    }).join(''):'<p class="hint" style="margin:0">Aucun fichier pour l\'instant.</p>';
+    const j=etat.journal||[];
+    zLog.innerHTML=j.length?j.map(function(l){ return '<div class="ftlg">'+esc(l)+'</div>'; }).join(''):'<p class="hint" style="margin:0">Rien à signaler.</p>';
+  }
+
+  function majMode(){
+    card.querySelectorAll('.ftmode [data-md]').forEach(function(b){ b.setAttribute('aria-pressed',b.dataset.md===mode); });
+    card.querySelectorAll('.ftvue').forEach(function(v){ v.hidden=v.dataset.md!==mode; });
+    store('ftMode',mode);
+  }
+
+  card.addEventListener('click',function(e){
+    const m=e.target.closest('.ftmode [data-md]');
+    if(m){ mode=m.dataset.md; majMode(); return; }
+    if(e.target.closest('#ftGo')){
+      if(!dispo) return;
+      if(etat&&etat.actif){ ftpAppel('ftpArreter'); toast('Partage fermé.'); }
+      else {
+        const r=ftpJson('ftpDemarrer',JSON.stringify(lireReglages()));
+        if(r&&r.ok===false){ toast(r.erreur||'Le partage n\'a pas pu s\'ouvrir.'); }
+        else toast('Partage ouvert.');
+      }
+      rafraichir(); return;
+    }
+    const a=e.target.closest('[data-a]');
+    if(a){
+      const q=a.dataset.a;
+      if(q==='copier'){ const u=ftUrl(etat); if(u) clipCopy(u); }
+      if(q==='ajouter'){ if(dispo) ftpAppel('ftpAjouter'); else toast('Disponible seulement dans l\'application Android.'); }
+      if(q==='tester'){ lancerClient('ftpcLister'); }
+      if(q==='diag'){ diagnostic(); }
+      if(q==='envoyer'){
+        const noms=Object.keys(coches).filter(function(k){ return coches[k]; });
+        if(!noms.length){ toast('Coche d\'abord les fichiers à envoyer.'); return; }
+        lancerClient('ftpcEnvoyer',noms);
+      }
+      return;
+    }
+    const f=e.target.closest('[data-f]');
+    if(f){
+      const nom=f.dataset.n;
+      if(f.dataset.f==='ouvrir'&&!ftpAppel('ftpOuvrir',nom)) toast('Aucune application ne sait ouvrir ce fichier.');
+      if(f.dataset.f==='partager') ftpAppel('ftpPartager',nom);
+      if(f.dataset.f==='suppr'){ if(ftpAppel('ftpSupprimer',nom)){ delete coches[nom]; toast('Supprimé.'); rafraichir(); } }
+    }
+  });
+  card.addEventListener('change',function(e){
+    const c=e.target.closest('[data-ck]'); if(c){ coches[c.dataset.ck]=c.checked; return; }
+    if(e.target.id==='ftEcr') lireReglages();
+  });
+  card.addEventListener('input',function(e){
+    if(e.target.closest('.ftvue[data-md="rec"] .ccin')) lireReglages();
+    if(e.target.closest('.ftvue[data-md="env"] .ccin')) lireClient();
+  });
+
+  // Vérification point par point : on dit ce qui manque, pas « ça ne marche pas ».
+  function diagnostic(){
+    const z=card.querySelector('#ftCheck'); if(!z) return;
+    const e=dispo?ftpJson('ftpEtat'):null, c=ftReglages(), L=[];
+    const ok=function(t,d){ L.push([true,t,d]); }, ko=function(t,d){ L.push([false,t,d]); };
+    if(!dispo) ko('Pont avec Android','Cet écran tourne dans un navigateur : aucun partage réseau n\'est possible. Installe l\'application.');
+    else ok('Pont avec Android','L\'application répond.');
+    if(dispo){
+      if(!e) ko('Réponse du service','L\'application répond au pont mais pas au service de partage. Ferme et rouvre l\'application.');
+      else {
+        ok('Réponse du service','État lu correctement.');
+        const ad=e.adresses||[];
+        if(!ad.length) ko('Adresse sur le réseau','Aucune adresse IPv4 : le téléphone n\'est pas sur un Wi-Fi, ou il est en partage de connexion. Connecte-le au même réseau que l\'autre appareil.');
+        else ok('Adresse sur le réseau',ad.join(' · '));
+        if(e.actif){
+          ok('Partage ouvert','Port '+e.port+(e.portWeb?' · page navigateur sur le port '+e.portWeb:''));
+          if(!e.portWeb) ko('Page navigateur','Le port '+(e.port+1)+' est occupé : seul un logiciel FTP pourra se connecter. Change le port dans les réglages du partage.');
+          else ok('Page navigateur','http://'+(ad[0]||'…')+':'+e.portWeb);
+        } else ko('Partage ouvert','Le partage est fermé. Touche « Ouvrir le partage ».');
+        if(e.dossier) ok('Dossier partagé',e.dossier); else ko('Dossier partagé','Aucun dossier : l\'application n\'a pas pu créer son dossier de transfert.');
+        if(c.ecriture) ok('Dépôt autorisé','L\'autre appareil peut déposer des fichiers.');
+        else ko('Dépôt autorisé','Le partage est en lecture seule : personne ne peut t\'envoyer de fichier. Coche l\'option dans les réglages.');
+      }
+    }
+    z.innerHTML=L.map(function(l){ return '<div class="ftck'+(l[0]?' ok':' ko')+'"><span>'+(l[0]?'✓':'✗')+'</span><div><b>'+esc(l[1])+'</b><i>'+esc(l[2])+'</i></div></div>'; }).join('');
+  }
+
+  function lancerClient(quoi,noms){
+    if(!dispo){ toast('Disponible seulement dans l\'application Android.'); return; }
+    const k=lireClient();
+    if(!k.hote){ toast('Indique l\'adresse du serveur.'); return; }
+    zMsg.textContent=quoi==='ftpcEnvoyer'?'Envoi en cours…':'Connexion…';
+    zMsg.className='ftmsg';
+    const q=Object.assign({},k); if(noms) q.fichiers=noms;
+    ftpAppel(quoi,JSON.stringify(q));
+  }
+  // réponses du mode « Envoyer » (le réseau prend du temps : la passerelle rappelle la page)
+  window.__ftpc=function(r){
+    if(!card.isConnected) return;
+    if(r.ok===false){ zMsg.textContent='Échec : '+r.erreur; zMsg.className='ftmsg err'; return; }
+    if(r.action==='liste'){
+      zMsg.textContent='Connecté. Dossier distant : '+r.dossier; zMsg.className='ftmsg ok';
+      const e=r.entrees||[];
+      zDist.innerHTML='<p class="mh">Contenu du serveur</p>'+(e.length?e.map(function(x){
+        return '<div class="ftf"><span class="ftfn">'+(x.dossier?'<b>[dossier]</b> ':'')+esc(x.nom)+
+          '<i>'+(x.dossier?'':octets(x.taille))+'</i></span></div>'; }).join(''):'<p class="hint" style="margin:0">Dossier vide.</p>');
+    }
+    if(r.action==='progres'){ zMsg.textContent='Envoi de '+r.nom+' ('+(r.fait+1)+' sur '+r.total+')…'; zMsg.className='ftmsg'; }
+    if(r.action==='fini'){ zMsg.textContent=r.fait+' fichier'+(r.fait>1?'s':'')+' envoyé'+(r.fait>1?'s':'')+'.'; zMsg.className='ftmsg ok'; }
+  };
+  window.__ftpAjout=function(k){
+    if(!card.isConnected) return;
+    toast(k>0?(k+' fichier'+(k>1?'s':'')+' ajouté'+(k>1?'s':'')+'.'):(k===0?'Aucun fichier ajouté.':'Sélection impossible.'));
+    rafraichir();
+  };
+
+  majMode(); rafraichir();
+  // pendant que l'écran est ouvert, on suit l'activité du partage
+  const minuteur=setInterval(function(){ if(!card.isConnected){ clearInterval(minuteur); return; }
+    if(dispo&&document.visibilityState!=='hidden') rafraichir(); },2500);
+}
