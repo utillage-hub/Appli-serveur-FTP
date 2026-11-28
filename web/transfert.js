@@ -36,7 +36,10 @@ function ftUrl(etat){
                       : 'ftp://'+etat.adresses[0]+':'+etat.port;
 }
 
-function ftpAppel(nom,arg){ try{ const P=window.NB; if(!P||typeof P[nom]!=='function') return null;
+// Le pont peut être l'objet NB de l'hôte, ou PontTransfert du module exposé sous NBTransfert.
+function ftPont(nom){ const L=[window.NB,window.NBTransfert];
+  for(let k=0;k<L.length;k++){ const P=L[k]; if(P&&typeof P[nom]==='function') return P; } return null; }
+function ftpAppel(nom,arg){ try{ const P=ftPont(nom); if(!P) return null;
   return arg===undefined?P[nom]():P[nom](arg); }catch(e){ return null; } }
 function ftpJson(nom,arg){ const r=ftpAppel(nom,arg); if(r==null) return null;
   try{ return JSON.parse(r); }catch(e){ return null; } }
@@ -315,7 +318,7 @@ function netDoc(sec,hote){
 
 
 function ftCard(){
-  const dispo=typeof NB!=='undefined'&&NB&&typeof NB.ftpDemarrer==='function';
+  const dispo=!!ftPont('ftpDemarrer');
   const c=ftReglages(), k=ftClient();
   const champ=(id,lib,val,type,ph)=>'<label class="ccf" for="'+id+'"><span class="ccl">'+esc(lib)+'</span>'+
     '<input id="'+id+'" type="'+(type||'text')+'" autocomplete="off" autocapitalize="none" spellcheck="false" value="'+esc(val==null?'':String(val))+'"'+(ph?' placeholder="'+esc(ph)+'"':'')+'></label>';
@@ -368,7 +371,7 @@ function ftCard(){
 
 function ftBind(view){
   const card=view.querySelector('#ftCard'); if(!card) return;
-  const dispo=typeof NB!=='undefined'&&NB&&typeof NB.ftpDemarrer==='function';
+  const dispo=!!ftPont('ftpDemarrer');
   const zEtat=card.querySelector('#ftEtat'), bGo=card.querySelector('#ftGo'), zAide=card.querySelector('#ftAide'),
         zListe=card.querySelector('#ftListe'), zLog=card.querySelector('#ftLog'), zDoss=card.querySelector('#ftDossier'),
         zMsg=card.querySelector('#ftcMsg'), zDist=card.querySelector('#ftcDist');
@@ -505,6 +508,9 @@ function ftBind(view){
       if(!e) ko('Réponse du service','L\'application répond au pont mais pas au service de partage. Ferme et rouvre l\'application.');
       else {
         ok('Réponse du service','État lu correctement.');
+        (e.manque||[]).forEach(function(m){ ko('Installation de l\'application',m); });
+        if(e.manque&&!e.manque.length) ok('Installation de l\'application','Manifeste et permissions en place.');
+        if(e.erreur) ko('Dernière erreur',e.erreur);
         const ad=e.adresses||[];
         if(!ad.length) ko('Adresse sur le réseau','Aucune adresse IPv4 : le téléphone n\'est pas sur un Wi-Fi, ou il est en partage de connexion. Connecte-le au même réseau que l\'autre appareil.');
         else ok('Adresse sur le réseau',ad.join(' · '));
@@ -514,8 +520,15 @@ function ftBind(view){
           else ok('Page navigateur','http://'+(ad[0]||'…')+':'+e.portWeb);
         } else ko('Partage ouvert','Le partage est fermé. Touche « Ouvrir le partage ».');
         if(e.dossier) ok('Dossier partagé',e.dossier); else ko('Dossier partagé','Aucun dossier : l\'application n\'a pas pu créer son dossier de transfert.');
+        if(e.ecriture!=null) c.ecriture=e.ecriture;   // l'état réel du serveur prime sur les réglages
         if(c.ecriture) ok('Dépôt autorisé','L\'autre appareil peut déposer des fichiers.');
         else ko('Dépôt autorisé','Le partage est en lecture seule : personne ne peut t\'envoyer de fichier. Coche l\'option dans les réglages.');
+        // le téléphone se connecte à lui-même, comme l'appareil d'en face
+        const t=e.actif?ftpJson('ftpTester'):null;
+        if(t&&t.length){
+          t.forEach(function(x){ (x[0]?ok:ko)(x[1],x[2]); });
+          if(t.every(function(x){ return x[0]; })) ok('Si l\'autre appareil n\'y arrive pas','Le téléphone se joint lui-même : le code est hors de cause. Vérifie que les deux sont sur le même Wi-Fi (pas un réseau « invité ») et que la box n\'isole pas ses clients Wi-Fi.');
+        }
       }
     }
     z.innerHTML=L.map(function(l){ return '<div class="ftck'+(l[0]?' ok':' ko')+'"><span>'+(l[0]?'✓':'✗')+'</span><div><b>'+esc(l[1])+'</b><i>'+esc(l[2])+'</i></div></div>'; }).join('');

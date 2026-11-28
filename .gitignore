@@ -2,3 +2,7 @@
 /build/
 /tmp/
 .DS_Store
+demo/.gradle/
+demo/build/
+demo/app/build/
+demo/local.properties

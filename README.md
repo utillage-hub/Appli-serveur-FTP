@@ -20,41 +20,63 @@ projets. L'application hôte ne fait que l'intégrer.
 
 ```
 java/fr/utillage/transfert/
-  ServeurFtp.java    serveur FTP passif, sans dépendance, avec un main() pour l'essayer sur un poste
-  ServeurWeb.java    serveur HTTP minimal : la page de partage, dépôt en multipart, téléchargement
-  ServiceFtp.java    service de premier plan Android : garde le partage en vie, tient le WifiLock
-  ClientFtp.java     client FTP passif : LIST, MLSD, STOR, reprise
+  ServeurFtp.java          serveur FTP passif, sans dépendance, avec un main() pour l'essayer sur un poste
+  ServeurWeb.java          serveur HTTP minimal : la page de partage, dépôt en multipart, téléchargement
+  ClientFtp.java           client FTP passif : LIST, MLSD, STOR, reprise
+  ServiceFtp.java          service de premier plan Android : garde le partage en vie, tient le WifiLock,
+                           relit le manifeste installé et dit ce qui manque, se teste lui-même
+  PontTransfert.java       le pont window.NB prêt à l'emploi : l'hôte n'a plus à le réécrire
+  FournisseurFichiers.java « Ouvrir » et « Partager » un fichier reçu, sans androidx
 web/
-  qr.js              encodeur de code QR écrit à la main (mode octet, correction M, versions 1 à 10)
-  transfert.js       l'écran : parcours en trois étapes, QR, liste des fichiers, client, vérification
-  transfert.css      les styles, qui reprennent les variables de couleur du projet hôte
-PONT.md              le contrat entre la page et le natif : les méthodes que l'hôte doit exposer
+  qr.js                    encodeur de code QR écrit à la main (mode octet, correction M, versions 1 à 10)
+  transfert.js             l'écran : parcours, QR, liste des fichiers, client, vérification point par point
+  transfert.css            les styles, qui reprennent les variables de couleur du projet hôte
+demo/                      application Android de test : un hôte minimal qui compile le module tel quel
+tests/                     essais hors Android (tests/lancer.sh)
+PONT.md                    le contrat entre la page et le natif
 ```
 
 ## Intégrer dans un projet
 
-1. Copier `java/fr/utillage/transfert/` dans les sources Android, ou changer le `package`
-   pour celui du projet.
-2. Au démarrage de l'activité : `ServiceFtp.ecranHote(MonActivite.class);` pour que la
-   notification ramène au bon écran. Sans cet appel, elle ouvre l'écran de lancement.
-3. Exposer le pont JavaScript décrit dans `PONT.md` sous le nom `window.NB`.
-4. Dans la page : inclure `qr.js`, `transfert.js`, `transfert.css`, puis appeler
-   `view.append(el(ftCard())); ftBind(view);`
-5. Déclarer dans le manifeste : `INTERNET`, `ACCESS_WIFI_STATE`, `FOREGROUND_SERVICE`,
-   `FOREGROUND_SERVICE_DATA_SYNC`, `POST_NOTIFICATIONS`, et le service `ServiceFtp`.
+1. Copier `java/fr/utillage/transfert/` dans les sources Android, et `web/` à côté des
+   pages de l'application. Noter la version copiée (`VERSION_TRANSFERT`).
+2. Dans le manifeste, recopier le bloc de `demo/app/src/main/AndroidManifest.xml` repéré
+   « Module transfert de fichiers » : les six permissions, le **service avec
+   `android:foregroundServiceType="dataSync"`** et le **fournisseur de fichiers**. Sans le
+   type de service ou sans `FOREGROUND_SERVICE_DATA_SYNC`, Android 14+ arrête le partage
+   dès son ouverture.
+3. Dans l'activité (voir `demo/…/MainActivity.java`, lignes « HÔTE ») :
+   ```java
+   ServiceFtp.ecranHote(MonActivite.class);
+   if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
+   pont = new PontTransfert(this, webView);
+   webView.addJavascriptInterface(pont, "NBTransfert");
+   // dans onActivityResult :
+   if (pont.resultat(requestCode, resultCode, data)) return;
+   ```
+   Un hôte qui a déjà son propre objet `NB` le garde : `transfert.js` cherche dans `NB`
+   puis dans `NBTransfert`.
+4. Dans la page : fournir `esc, el, store, parse, fmt, toast, clipCopy, haptic` (version
+   minimale dans `demo/app/src/main/assets/hote.js`), inclure `qr.js`, `transfert.js`,
+   `transfert.css`, puis `view.append(el(ftCard())); ftBind(view);`
+5. Ouvrir l'écran, « Ça ne marche pas : vérifier point par point » : la ligne
+   « Installation de l'application » doit être verte.
 
 Dans un artifact ou un site, sans pont natif, l'écran se charge et explique qu'il faut
 l'application : aucun partage réseau n'est possible depuis une page web.
 
-## Essayer sans Android
+## Essayer
 
-```bash
-javac -d /tmp/tf java/fr/utillage/transfert/ServeurFtp.java java/fr/utillage/transfert/ClientFtp.java
-java -cp /tmp/tf fr.utillage.transfert.ServeurFtp /un/dossier 2121 caisse outils
-```
-
-`ServeurFtp` et `ClientFtp` ne dépendent d'aucune classe Android : ils se compilent et
-s'exécutent sur un poste de travail, ce qui permet d'essayer le protocole pour de bon.
+- **Hors Android** : `tests/lancer.sh` (FTP aller-retour 3 Mo, dépôt web 4 Mo, noms
+  accentués, sortie du dossier refusée, lecture seule, arrêt propre).
+- **Sur un téléphone** : compiler l'application de test.
+  ```bash
+  cd demo && gradle assembleRelease      # ANDROID_HOME pointant sur le SDK
+  # → demo/app/build/outputs/apk/release/app-release.apk
+  ```
+  Elle est signée avec `demo/cle-test.jks` (clé de test, publique, à ne jamais réutiliser
+  pour une vraie application) : chaque nouvelle version s'installe par-dessus la précédente.
+  Son bouton « Copier le rapport » donne l'état complet à coller dans une conversation.
 
 ## Sécurité
 
@@ -67,7 +89,5 @@ s'exécutent sur un poste de travail, ce qui permet d'essayer le protocole pour 
 
 ## État
 
-Le serveur, le client et la page web ont été essayés hors Android (aller-retour de 3 Mo,
-envoi de 4 Mo en multipart, noms accentués, sortie du dossier refusée, 68 codes QR décodés
-avec OpenCV). **Le fonctionnement sur un téléphone réel reste à confirmer** : c'est le
-premier chantier de ce dépôt.
+Voir `CHANGELOG.md`. Hors Android : 16 essais sur 16. Sur téléphone : à confirmer avec
+l'application de test.

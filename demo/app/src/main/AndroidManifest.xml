@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- ===== Ce que le module transfert de fichiers exige (à recopier dans chaque hôte) ===== -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <application
+        android:label="Transfert (test)"
+        android:icon="@drawable/ic_lanceur"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar"
+        android:allowBackup="false">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:configChanges="orientation|screenSize|keyboardHidden|uiMode">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- ===== Module transfert de fichiers ===== -->
+        <service
+            android:name="fr.utillage.transfert.ServiceFtp"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+        <provider
+            android:name="fr.utillage.transfert.FournisseurFichiers"
+            android:authorities="${applicationId}.transfert"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+    </application>
+</manifest>

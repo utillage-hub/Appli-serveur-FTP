@@ -1,5 +1,40 @@
 # Historique
 
+## 0.2.0 — 28/11/2026
+
+Objectif : que le partage marche sur téléphone, et que la vérification dise pourquoi
+quand il ne marche pas.
+
+### Corrigé
+- Android 14+ : si le service était refusé (`FOREGROUND_SERVICE_DATA_SYNC` ou
+  `foregroundServiceType` absents), il s'arrêtait sans rien dire et les serveurs restaient
+  ouverts. Le refus est maintenant rattrapé, tout est refermé et la raison s'affiche.
+- `ServiceFtp.ouvrir()` referme les serveurs si `startForegroundService` échoue.
+- `onTimeout()` géré (Android 14 et 15+) : arrêt propre et message.
+- Écran : les deux modes (« Partager » et « Déposer ») s'affichaient ensemble quand l'hôte
+  n'avait pas de règle `[hidden]`. L'adresse se coupait au milieu du port à 320 px.
+  L'icône de fichier de l'animation sortait par le coin.
+- Commentaire d'usage de `ServeurWeb` : bon nom de package.
+- `README.md` : le service doit être déclaré avec `foregroundServiceType="dataSync"`.
+- `PONT.md` décrivait un client synchrone et un champ `noms[]` : il décrit maintenant les
+  rappels `__ftpc` / `__ftpAjout` réellement utilisés.
+
+### Ajouté
+- `PontTransfert` : toutes les méthodes du pont, prêtes à l'emploi (exposé sous
+  `NBTransfert`). `FournisseurFichiers` : ouvrir et partager sans androidx.
+- `ftpEtat()` : champs `manque[]` (relecture du manifeste installé et des permissions
+  accordées), `erreur`, `ecriture`. Nouvelle méthode `ftpTester()` : le téléphone se
+  connecte à lui-même pour séparer « problème de code » et « problème de réseau ».
+- `transfert.js` cherche le pont dans `NB` puis `NBTransfert` (compatible avec les hôtes
+  existants).
+- `tests/` : 16 essais hors Android, `tests/lancer.sh`.
+- `demo/` : application Android de test, signée avec une clé de test du dépôt.
+
+### À savoir pour les hôtes
+Aucun changement cassant : un hôte en 0.1.0 avec son propre `NB` continue de marcher.
+Il doit en revanche corriger son manifeste (type `dataSync` du service, permission
+`FOREGROUND_SERVICE_DATA_SYNC`) et déclarer `FournisseurFichiers` s'il utilise `PontTransfert`.
+
 ## 0.1.0 — 28/11/2026
 
 Première version du module, extraite de la Caisse à Outils (v1.18 à v1.20).
@@ -9,10 +44,4 @@ Première version du module, extraite de la Caisse à Outils (v1.18 à v1.20).
 - Écran web : code QR (`qr.js`), parcours, liste, client, vérification point par point.
 - Essayé hors Android uniquement. **Fonctionnement sur téléphone réel non confirmé.**
 
-### Connu, à corriger
-- `FOREGROUND_SERVICE_DATA_SYNC` absente du manifeste de l'hôte → `SecurityException`
-  au démarrage du service sur Android 14+.
-- `POST_NOTIFICATIONS` à demander à l'exécution sur Android 13+.
-- `ServiceFtp.ouvrir()` : les serveurs restent ouverts si `startForegroundService` échoue.
-- `onTimeout()` non géré (limite des services `dataSync` sur Android 15+).
-- Commentaire d'usage de `ServeurWeb` : mauvais nom de package.
+Défauts connus à cette version : corrigés en 0.2.0.
