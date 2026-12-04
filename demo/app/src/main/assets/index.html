@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Transfert de fichiers — test</title>
+<link rel="stylesheet" href="hote.css">
+<link rel="stylesheet" href="transfert.css">
+</head>
+<body>
+<header class="tete">
+  <h1>Transfert de fichiers</h1>
+  <p id="versions">Application de test du module</p>
+</header>
+<main id="view"></main>
+<section class="card" id="rapport">
+  <h2>Rapport pour le débogage</h2>
+  <p class="hint">Copie l'état complet (versions, manifeste, adresses, journal, auto-test) et colle-le dans la conversation.</p>
+  <div class="ftacts">
+    <button class="btn solid" type="button" id="bRapport">Copier le rapport</button>
+    <button class="btn" type="button" id="bReglages">Réglages Android de l'appli</button>
+  </div>
+</section>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="hote.js"></script>
+<script src="qr.js"></script>
+<script src="transfert.js"></script>
+<script>
+  const view=document.getElementById('view');
+  view.append(el(ftCard())); ftBind(view);
+  demoInit();
+</script>
+</body>
+</html>

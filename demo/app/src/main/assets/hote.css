@@ -1,0 +1,41 @@
+/* Variables et classes de base que transfert.css attend de l'hôte. */
+:root{
+  --red:#c8102e; --on-red:#fff; --bg:#f4f2ef; --card:#fff; --fg:#1d1b1a; --muted:#6b6562;
+  --line:#e2ddd8; --field:#faf9f7; --chip:#efebe7; --ok:#1f7a3d; --bad:#b3261e;
+  --calc:#1d1b1a; --calc-fg:#fff; --display:#1d1b1a; --kfn:#efebe7; --kfn-fg:#1d1b1a;
+  --body:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; --num:ui-monospace,"Roboto Mono",monospace; --rc:10px;
+}
+@media (prefers-color-scheme:dark){ :root{
+  --bg:#141312; --card:#1f1d1c; --fg:#f2efec; --muted:#a59e99; --line:#34302e; --field:#262422; --chip:#2b2826;
+  --ok:#5cc27e; --bad:#ff8a80; --calc:#f2efec; --calc-fg:#141312; --display:#f2efec; --kfn:#2b2826; --kfn-fg:#f2efec; } }
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 var(--body);-webkit-text-size-adjust:100%}
+body{padding:0 10px 40px;max-width:640px;margin:0 auto;overflow-x:hidden}
+.tete{padding:16px 4px 8px}
+.tete h1{margin:0;font-size:1.3rem}
+.tete p{margin:2px 0 0;color:var(--muted);font-size:.8rem;overflow-wrap:anywhere}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--rc);padding:14px;margin:10px 0;display:grid;gap:10px;min-width:0}
+.card h2{margin:0;font-size:1.08rem}
+h3{margin:0;font-size:.98rem}
+.hint,.note{margin:0;color:var(--muted);font-size:.84rem;overflow-wrap:anywhere}
+.note{font-size:.78rem}
+.ccwarn{margin:0;padding:10px;border-radius:8px;background:rgba(200,16,46,.12);font-size:.85rem}
+.btn{font:600 .86rem var(--body);min-height:40px;padding:8px 12px;border-radius:8px;border:1px solid var(--line);
+  background:var(--chip);color:var(--fg);cursor:pointer}
+.btn.solid{background:var(--red);color:var(--on-red);border-color:var(--red)}
+.btn.danger{color:var(--bad)}
+.btn:disabled{opacity:.5}
+.seg{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{border:0;background:transparent;color:var(--fg);font:600 .82rem var(--body);padding:8px 6px}
+.seg button[aria-pressed="true"]{background:var(--red);color:var(--on-red)}
+.ccin{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px}
+.ccf{display:grid;gap:3px;min-width:0}
+.ccl{font-size:.74rem;color:var(--muted)}
+.ccf input{width:100%;min-width:0;font:15px var(--body);padding:9px;border:1px solid var(--line);border-radius:8px;background:var(--field);color:var(--fg)}
+details.sec{border-top:1px solid var(--line);padding-top:6px}
+details.sec summary{cursor:pointer;font-weight:600;font-size:.9rem;padding:6px 0}
+.secb{display:grid;gap:8px;padding-top:6px}
+.mh{margin:0;font-weight:600;font-size:.85rem}
+#toast{position:fixed;left:50%;bottom:22px;transform:translate(-50%,20px);opacity:0;pointer-events:none;
+  background:var(--fg);color:var(--bg);padding:10px 16px;border-radius:20px;font-size:.88rem;max-width:90vw;transition:.2s}
+#toast.vu{opacity:1;transform:translate(-50%,0)}

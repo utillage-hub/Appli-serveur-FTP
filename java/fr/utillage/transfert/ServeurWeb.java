@@ -339,7 +339,7 @@ public class ServeurWeb {
 
     // ---------- essai depuis un poste de travail ----------
 
-    /** java fr.utillage.caisseoutils.ServeurWeb &lt;dossier&gt; [port] */
+    /** java fr.utillage.transfert.ServeurWeb &lt;dossier&gt; [port] */
     public static void main(String[] args) throws Exception {
         File d = new File(args.length > 0 ? args[0] : ".");
         int p = args.length > 1 ? Integer.parseInt(args[1]) : 8080;
