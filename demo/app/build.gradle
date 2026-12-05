@@ -41,3 +41,8 @@ android {
         debug { signingConfig signingConfigs.test }
     }
 }
+
+dependencies {
+    // Sauvegarde sur un NAS (SMB 2/3) : seule dépendance du module, pour SauvegardeReseau
+    implementation "com.hierynomus:smbj:0.13.0"
+}

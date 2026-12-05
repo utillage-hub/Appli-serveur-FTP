@@ -61,3 +61,62 @@ Les opérations longues ne bloquent pas : le natif rappelle la page.
 
 Les appels synchrones doivent rendre la main vite (ils tournent sur le fil du pont
 JavaScript, pas sur le fil principal).
+
+## Sauvegarde sur un NAS — `window.NBSauvegarde` *0.4.0*
+
+Pont séparé, facultatif : `PontSauvegarde.java`, exposé sous `NBSauvegarde` (la page le
+cherche aussi dans `NB`). L'hôte lui donne ses fichiers par une `SauvegardeReseau.Source`
+(chemins relatifs), les dossiers à prendre et ceux à laisser :
+
+```java
+nas = new PontSauvegarde(this, webView, source, "Mes comptes", "mescomptes",
+        Arrays.asList("donnees", "tickets"), Arrays.asList("donnees/sauvegardes/"));
+webView.addJavascriptInterface(nas, "NBSauvegarde");
+```
+
+| Méthode | Entrée | Sortie | Rôle |
+|---|---|---|---|
+| `nasDispo()` | — | `"1"` | Le natif sait sauvegarder. |
+| `nasReglages()` | — | voir plus bas | Réglages et état, **sans** les mots de passe. |
+| `nasRegler(json)` | `{hote, partage, dossier, utilisateur, domaine, garder, cadence, mdpNas, mdpArchive, oublierMdpNas}` | `{ok:true}` ou `{ok:false, erreur}` | Enregistre. Un mot de passe absent ou vide reste inchangé ; `mdpArchive` fait 8 caractères au moins. |
+| `nasOublier()` | — | `{ok:true}` | Efface réglages, mots de passe (et la clé du coffre) et journal. Les sauvegardes du NAS restent. |
+| `nasTester()` | — | — (rappel `__nas`) | Se connecte, crée le dossier si besoin, écrit puis efface un petit fichier. |
+| `nasEnvoyer(mode)` | `"main"` ou `"auto"` | — (rappel `__nas`) | Nouvelle sauvegarde, puis n'en garde que `garder`. En `auto`, sans réseau local : reportée sans essai. |
+| `nasLister()` | — | — (rappel `__nas`) | Les sauvegardes du dossier, la plus récente en tête. |
+| `nasRestaurer(nom, mdp)` | nom, mot de passe (vide : celui du coffre) | — (rappel `__nas`) | Vérifie toute l'archive, puis remet les fichiers **sans rien écraser**. |
+
+Une seule opération à la fois : sinon `{ok:false, erreur:"Une opération est déjà en cours."}`.
+
+### `nasReglages()`
+
+```
+{ hote, partage, dossier, utilisateur, domaine, garder, cadence:{n, unite, preset},
+  appli, mdpNas, mdpArchive, derniere, essai, journal[], occupe, reseauLocal, racines[] }
+```
+
+- `mdpNas`, `mdpArchive` : vrai si un mot de passe est rangé (jamais sa valeur).
+- `derniere` : date de la dernière sauvegarde réussie ; `essai` : du dernier envoi tenté.
+- `journal[]` : 30 entrées au plus, `{date, etat, texte, nom?, fichiers?, taille?, duree?}`,
+  `etat` = `ok`, `echec`, `reportee` ou `restauree`.
+- `cadence` est rangée pour la page : c'est `sauvegarde-reseau.js` qui décide quand c'est le moment.
+
+### Rappels `window.__nas(r)`
+
+- `{action:"progres", pourcent, texte}` (deux par seconde au plus)
+- `{action:"test", ok, erreur?}`
+- `{action:"fini", nom, fichiers, taille, duree, effacees, auto}`
+- `{action:"liste", sauvegardes:[{nom, taille, date}]}`
+- `{action:"restauree", nom, remis, identiques, misDeCote[], dossier}` : un fichier absent du
+  téléphone est remis à sa place ; un fichier différent est rangé dans
+  `restauration/<date>/<chemin>` et listé dans `misDeCote` : à l'hôte de fusionner.
+- `{action:"reportee", raison:"wifi"}`
+- `{ok:false, action, erreur, auto}` : `action` = `test`, `envoi`, `liste` ou `restauration`.
+
+### Format du fichier `.usave`
+
+`USAVE001` · sel (16 octets) · itérations (entier, 210 000) · préfixe de nonce (8), puis des
+morceaux de 1 Mo au plus : longueur (entier, bit de poids fort = dernier morceau) suivie de
+AES-256-GCM(morceau). Nonce = préfixe ‖ numéro ; données associées = numéro ‖ « dernier ».
+Clé = PBKDF2-HMAC-SHA256(mot de passe en UTF-8, sel, itérations). Dedans : un ZIP des fichiers
+(photos et PDF rangés sans recompression). Un morceau modifié, déplacé ou manquant est refusé.
+
