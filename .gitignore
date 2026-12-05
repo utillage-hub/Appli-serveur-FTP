@@ -7,3 +7,4 @@ demo/build/
 demo/app/build/
 demo/local.properties
 demo/artefact/build/
+tests/lib/

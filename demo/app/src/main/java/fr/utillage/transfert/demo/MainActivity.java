@@ -18,7 +18,9 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
+import fr.utillage.transfert.PontSauvegarde;
 import fr.utillage.transfert.PontTransfert;
+import fr.utillage.transfert.SauvegardeReseau;
 import fr.utillage.transfert.ServiceFtp;
 
 /**
@@ -53,6 +55,9 @@ public class MainActivity extends Activity {
 
         pont = new PontTransfert(this, vue);                       // HÔTE 3 : le pont du module
         vue.addJavascriptInterface(pont, "NBTransfert");
+        // HÔTE 5 (facultatif, 0.4.0) : sauvegarde chiffrée sur un NAS, ici du dossier partagé
+        vue.addJavascriptInterface(new PontSauvegarde(this, vue, SauvegardeReseau.dossier(PontTransfert.dossierParDefaut(this)),
+                "Transfert test", "transfert", java.util.Arrays.asList(""), null), "NBSauvegarde");
         vue.addJavascriptInterface(new Demo(), "NBDemo");          // propre à l'appli de test
 
         setContentView(vue);

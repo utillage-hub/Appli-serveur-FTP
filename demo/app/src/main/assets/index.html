@@ -6,6 +6,7 @@
 <title>Transfert de fichiers — test</title>
 <link rel="stylesheet" href="hote.css">
 <link rel="stylesheet" href="transfert.css">
+<link rel="stylesheet" href="sauvegarde-reseau.css">
 </head>
 <body>
 <header class="tete">
@@ -13,6 +14,11 @@
   <p id="versions">Application de test du module</p>
 </header>
 <main id="view"></main>
+<section class="card" id="nas">
+  <h2>Sauvegarde sur un NAS</h2>
+  <p class="hint">Archive chiffrée du dossier partagé de cette appli de test, déposée sur un partage SMB du réseau.</p>
+  <div id="nasBox"></div>
+</section>
 <section class="card" id="rapport">
   <h2>Rapport pour le débogage</h2>
   <p class="hint">Copie l'état complet (versions, manifeste, adresses, journal, auto-test) et colle-le dans la conversation.</p>
@@ -25,9 +31,12 @@
 <script src="hote.js"></script>
 <script src="qr.js"></script>
 <script src="transfert.js"></script>
+<script src="sauvegarde-reseau.js"></script>
 <script>
   const view=document.getElementById('view');
   view.append(el(ftCard())); ftBind(view);
+  NasSauvegarde.ouvrir(document.getElementById('nasBox'), { toast, appli: 'Transfert test' });
+  NasSauvegarde.auto({ toast });
   demoInit();
 </script>
 </body>

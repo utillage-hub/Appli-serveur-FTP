@@ -1,0 +1,121 @@
+/* Sauvegarde sur un NAS — module transfert de fichiers (0.4.0).
+   Les couleurs viennent de l'hôte : d'abord ses noms (Mes comptes : --surface, --ink, --accent…,
+   Caisse à Outils : --card, --fg, --red…), sinon des valeurs neutres.
+   Compatible WebView Chrome 78 : pas de gap en flex, pas d'inset, pas de :focus-visible. */
+.nas{
+  --nas-fond:var(--card,var(--surface,#fff)); --nas-sol:var(--field,var(--bg,#f3f4f7));
+  --nas-texte:var(--fg,var(--ink,#161a26)); --nas-doux:var(--muted,#5a6175); --nas-ligne:var(--line,#dce0e8);
+  --nas-accent:var(--accent,var(--red,#2f3fa0)); --nas-sur-accent:var(--accent-ink,var(--on-red,#fff));
+  --nas-ok:var(--in,var(--ok,#1b7a4d)); --nas-mal:var(--out,var(--bad,#b0372b));
+  --nas-alerte:var(--warn,#9a6212); --nas-alerte-fond:var(--warn-soft,rgba(154,98,18,.12));
+  --nas-r:var(--r,var(--rc,10px));
+  display:grid; grid-template-columns:minmax(0,1fr); grid-gap:10px; gap:10px;
+  color:var(--nas-texte); font-family:var(--f-body,var(--body,system-ui,sans-serif)); min-width:0;
+}
+.nas h4{margin:12px 0 0}
+.nas p{margin:0}
+.nas-ic{width:20px;height:20px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.nas :focus{outline:2px solid var(--nas-accent);outline-offset:2px}
+.nas button{font:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.nas button:disabled{opacity:.5;cursor:default}
+
+/* état en tête */
+.nas-etat{display:flex;align-items:flex-start;padding:12px;border:1px solid var(--nas-ligne);border-radius:var(--nas-r);background:var(--nas-fond)}
+.nas-etat>.nas-ic{width:22px;height:22px;margin:1px 10px 0 0;color:var(--nas-ok)}
+.nas-etat.a-regler>.nas-ic{color:var(--nas-alerte)}
+.nas-etat p{min-width:0}
+.nas-etat b{display:block;font-weight:700;font-size:.98rem;line-height:1.3}
+.nas-etat span{display:block;margin-top:2px;color:var(--nas-doux);font-size:.84rem;line-height:1.4;overflow-wrap:anywhere}
+.nas-alerte{display:flex;align-items:flex-start;padding:10px 12px;border-radius:var(--nas-r);background:var(--nas-alerte-fond);color:var(--nas-texte);font-size:.86rem;line-height:1.45}
+.nas-alerte .nas-ic{color:var(--nas-alerte);margin:0 8px 0 0}
+.nas-alerte span{min-width:0;overflow-wrap:anywhere}
+
+/* action principale et progression */
+.nas-go{width:100%;min-height:52px;border:1px solid var(--nas-accent);border-radius:var(--nas-r);background:var(--nas-accent);color:var(--nas-sur-accent);font-weight:700!important;font-size:1rem!important}
+.nas-prog:empty{display:none}
+.nas-barre{height:6px;border-radius:3px;background:var(--nas-ligne);overflow:hidden}
+.nas-barre i{display:block;height:100%;background:var(--nas-accent);border-radius:3px;transition:width .3s cubic-bezier(.2,.8,.2,1)}
+.nas-progt{display:flex;align-items:baseline;margin-top:6px!important;font-size:.84rem;min-width:0}
+.nas-progt b{flex:0 0 auto;margin-right:8px;font-variant-numeric:tabular-nums}
+.nas-progt span{flex:1 1 auto;min-width:0;color:var(--nas-doux);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* boutons */
+.nas-btn{min-height:44px;padding:9px 14px;border:1px solid var(--nas-ligne);border-radius:var(--nas-r);background:var(--nas-fond);color:var(--nas-texte);font-weight:600!important;font-size:.9rem!important;line-height:1.2}
+.nas-btn.p{background:var(--nas-accent);border-color:var(--nas-accent);color:var(--nas-sur-accent)}
+.nas-btn.large{width:100%}
+.nas-2{display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));grid-gap:8px;gap:8px}
+.nas-oubli{justify-self:start;text-align:left;min-height:44px;padding:8px 2px;border:0;background:none;color:var(--nas-mal);font-weight:600!important;font-size:.88rem!important;text-decoration:underline;text-underline-offset:3px}
+
+/* formulaire */
+.nas-form{display:grid;grid-template-columns:minmax(0,1fr);grid-gap:12px;gap:12px;padding:4px 0 6px}
+.nas-bloc{display:grid;grid-template-columns:minmax(0,1fr);grid-gap:5px;gap:5px;min-width:0}
+.nas-bloc[hidden]{display:none}
+.nas-lab{display:flex;align-items:center;flex-wrap:wrap;font-weight:600;font-size:.88rem;color:var(--nas-texte)}
+.nas-lab small:not(.nas-tag){flex:1 0 100%;margin-top:2px;font-weight:500;font-size:.8rem;color:var(--nas-doux)}
+.nas-lab .nas-tag{margin-left:6px}
+.nas-lab>.nas-ic{width:18px;height:18px;margin-right:6px;color:var(--nas-doux)}
+.nas-champ{width:100%;box-sizing:border-box;min-height:44px;padding:10px 12px;border:1px solid var(--nas-ligne);border-radius:var(--nas-r);background:var(--nas-sol);color:var(--nas-texte);font:inherit;font-size:1rem}
+.nas-champ::placeholder{color:var(--nas-doux);opacity:1}
+.nas-champ[aria-invalid="true"]{border-color:var(--nas-mal);border-width:2px;padding:9px 11px}
+.nas-aide{color:var(--nas-doux);font-size:.8rem;line-height:1.4;overflow-wrap:anywhere}
+.nas-err{color:var(--nas-mal);font-size:.84rem;font-weight:600;line-height:1.4}
+.nas-err:before{content:"";display:inline-block;width:8px;height:8px;margin-right:6px;border-radius:50%;border:2px solid currentColor;vertical-align:0}
+.nas-mdp{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-gap:6px;gap:6px}
+.nas-voir{min-width:84px;min-height:44px;padding:0 10px;border:1px solid var(--nas-ligne);border-radius:var(--nas-r);background:var(--nas-fond);color:var(--nas-texte);font-weight:600!important;font-size:.84rem!important}
+.nas-tag{display:inline-flex;align-items:center;padding:1px 7px 1px 5px;border-radius:999px;background:var(--nas-sol);border:1px solid var(--nas-ligne);font-size:.74rem!important;color:var(--nas-doux)}
+.nas-tag .nas-ic{width:13px;height:13px;margin-right:3px}
+.nas-chiffre>.nas-lab{display:block}
+.nas-chiffre>.nas-lab>.nas-ic{vertical-align:-4px}
+.nas-chiffre{display:grid;grid-template-columns:minmax(0,1fr);grid-gap:8px;gap:8px;padding:12px;border-radius:var(--nas-r);background:var(--nas-sol);border:1px solid var(--nas-ligne)}
+.nas-chiffre .nas-champ{background:var(--nas-fond)}
+
+/* fréquence */
+.nas-ligne{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;min-width:0}
+.nas-ligne>label,.nas-ligne>span{margin:4px 10px 4px 0;font-size:.92rem}
+.nas-ligne>.nas-champ{width:auto;flex:1 1 180px;max-width:240px;padding:8px 10px}
+.nas-perso{justify-content:flex-start}
+.nas-perso>.nas-champ{flex:0 1 auto;margin-right:8px}
+.nas-perso>input.nas-champ{width:76px}
+.nas-note{color:var(--nas-doux);font-size:.84rem;line-height:1.45}
+
+/* plis (réglages, journal) */
+.nas-pli{border:1px solid var(--nas-ligne);border-radius:var(--nas-r);background:var(--nas-fond);padding:0 12px}
+.nas-pli>summary{display:flex;align-items:center;min-height:52px;list-style:none;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.nas-pli>summary::-webkit-details-marker{display:none}
+.nas-pli>summary>span{flex:1 1 auto;min-width:0;padding:8px 0}
+.nas-pli>summary b{display:block;font-size:.95rem}
+.nas-pli>summary small{display:block;color:var(--nas-doux);font-size:.8rem;margin-top:1px;overflow-wrap:anywhere}
+.nas-pli>summary:after{content:"";flex:0 0 auto;width:8px;height:8px;margin:0 4px 4px 12px;border-right:2px solid var(--nas-doux);border-bottom:2px solid var(--nas-doux);transform:rotate(45deg);transition:transform .2s}
+.nas-pli[open]>summary:after{transform:rotate(-135deg);margin-bottom:-4px}
+.nas-pli[open]{padding-bottom:12px}
+
+/* liste des sauvegardes */
+.nas-svgs,.nas-jnl{list-style:none;margin:0;padding:0}
+.nas-svg{border-top:1px solid var(--nas-ligne)}
+.nas-svg:first-child{border-top:0}
+.nas-svgl{display:flex;align-items:center;justify-content:space-between;min-height:56px}
+.nas-svgl p{min-width:0;margin-right:10px!important}
+.nas-svgl b{display:block;font-size:.94rem;font-variant-numeric:tabular-nums}
+.nas-svgl span{display:block;color:var(--nas-doux);font-size:.82rem;font-variant-numeric:tabular-nums}
+.nas-svg.ouvert .nas-svgl .nas-btn{border-color:var(--nas-accent)}
+.nas-conf{display:grid;grid-template-columns:minmax(0,1fr);grid-gap:8px;gap:8px;margin:0 0 12px;padding:12px;border-radius:var(--nas-r);background:var(--nas-sol);border:1px solid var(--nas-ligne);font-size:.88rem;line-height:1.45}
+.nas-conf .nas-champ{background:var(--nas-fond)}
+
+/* messages et journal */
+.nas-msg{display:flex;align-items:flex-start;padding:10px 12px;border-radius:var(--nas-r);font-size:.88rem;line-height:1.45;border:1px solid var(--nas-ligne);background:var(--nas-fond)}
+.nas-msg .nas-ic{margin:0 8px 0 0}
+.nas-msg span{min-width:0;overflow-wrap:anywhere}
+.nas-msg.bien .nas-ic{color:var(--nas-ok)}
+.nas-msg.mal{border-color:var(--nas-mal)}
+.nas-msg.mal .nas-ic{color:var(--nas-mal)}
+.nas-jnl li{display:flex;align-items:flex-start;padding:9px 0;border-top:1px solid var(--nas-ligne)}
+.nas-jnl li:first-child{border-top:0}
+.nas-jnl .nas-ic{width:18px;height:18px;margin:1px 8px 0 0}
+.nas-jnl .ok .nas-ic{color:var(--nas-ok)}
+.nas-jnl .echec .nas-ic{color:var(--nas-mal)}
+.nas-jnl .reportee .nas-ic{color:var(--nas-alerte)}
+.nas-jnl .restauree .nas-ic{color:var(--nas-accent)}
+.nas-jnl p{min-width:0;font-size:.86rem;line-height:1.4}
+.nas-jnl time{color:var(--nas-doux);font-variant-numeric:tabular-nums}
+.nas-jnl span{display:block;color:var(--nas-doux);overflow-wrap:anywhere}
+@media (prefers-reduced-motion:reduce){.nas-barre i,.nas-pli>summary:after{transition:none}}

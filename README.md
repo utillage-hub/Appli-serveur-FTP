@@ -30,10 +30,15 @@ java/fr/utillage/transfert/
   IdentiteTls.java         clé et certificat auto-signé de l'appareil, TLS mutuel
   Json.java                JSON minimal, pour que tout s'essaie hors Android
   FournisseurFichiers.java « Ouvrir » et « Partager » un fichier reçu, sans androidx
+  SauvegardeReseau.java    sauvegarde chiffrée sur un partage SMB (NAS), sans classe Android (0.4.0)
+  PontSauvegarde.java      le pont window.NBSauvegarde : réglages, envoi, liste, restauration, journal
+  CoffreSauvegarde.java    les mots de passe de la sauvegarde, chiffrés par le coffre Android
 web/
   qr.js                    encodeur de code QR écrit à la main (mode octet, correction M, versions 1 à 10)
   transfert.js             l'écran : parcours, QR, liste des fichiers, client, vérification point par point
   transfert.css            les styles, qui reprennent les variables de couleur du projet hôte
+  sauvegarde-reseau.js     le panneau « Sauvegarde sur le NAS » et la sauvegarde automatique
+  sauvegarde-reseau.css    ses styles (variables de couleur de l'hôte, sinon valeurs neutres)
 demo/                      application Android de test : un hôte minimal qui compile le module tel quel
 tests/                     essais hors Android (tests/lancer.sh)
 PONT.md                    le contrat entre la page et le natif
@@ -86,7 +91,9 @@ empreinte annoncée = celle du certificat présenté. Port 53317 en TCP et UDP.
 
 - **Hors Android** : `tests/lancer.sh` (FTP aller-retour 3 Mo, dépôt web 4 Mo, noms
   accentués, sortie du dossier refusée, lecture seule, arrêt propre ; LocalSend entre
-  deux et trois pairs : TLS mutuel, accord, refus, PIN, 409, 422, multicast).
+  deux et trois pairs : TLS mutuel, accord, refus, PIN, 409, 422, multicast ; sauvegarde
+  NAS : archive chiffrée, mauvais mot de passe, altération, troncature, chemins piégés, et
+  avec `smbserver.py` d'impacket un vrai partage SMB 2 : envoi, rotation, restauration).
 - **Sur un téléphone** : compiler l'application de test.
   ```bash
   cd demo && gradle assembleRelease      # ANDROID_HOME pointant sur le SDK
@@ -100,6 +107,28 @@ empreinte annoncée = celle du certificat présenté. Port 53317 en TCP et UDP.
   (`demo/artefact/demo.js`). Mode démo seulement : une page web ne peut pas ouvrir de port.
   Publiée sur claude.ai : « Transfert de fichiers » (artefact `122e16ca-c62c-40e5-8b16-ff19398fca17`).
 
+## Sauvegarde sur un NAS
+
+Depuis 0.4.0, facultatif : une **archive chiffrée** des fichiers de l'application (données,
+photos, documents) est déposée sur un **partage Windows (SMB 2/3)** du réseau de la maison :
+NAS Synology, QNAP, box, PC. Les N dernières sont gardées (12 par défaut), les plus
+anciennes effacées. À la demande, ou automatiquement à l'ouverture de l'appli quand c'est le
+moment (même choix de fréquence que la sauvegarde locale), sur le Wi-Fi seulement : si le NAS
+ne répond pas, nouvel essai à l'ouverture suivante.
+
+- Chiffrement sur le téléphone avant l'envoi (AES-256-GCM par morceaux, clé tirée d'un mot
+  de passe choisi par l'utilisateur) : le NAS ne voit qu'un fichier illisible, noms compris.
+- Mots de passe (NAS et chiffrement) rangés chiffrés par une clé du coffre Android
+  (`CoffreSauvegarde`), jamais renvoyés à la page.
+- Restauration en deux passages : tout est vérifié avant d'écrire quoi que ce soit, et
+  **rien n'est écrasé** (voir `PONT.md`).
+- `SauvegardeReseau` ne dépend d'aucune classe Android ; seule dépendance : **smbj** (Apache 2.0)
+  `implementation "com.hierynomus:smbj:0.13.0"` dans le `build.gradle` de l'hôte.
+
+Intégrer : copier aussi `web/sauvegarde-reseau.js` et `.css`, créer le `PontSauvegarde`
+(PONT.md), puis `NasSauvegarde.ouvrir(conteneur, {toast, appli, apresRestauration})` dans
+l'écran voulu et `NasSauvegarde.auto({toast})` au démarrage. Aucune permission en plus.
+
 ## Sécurité
 
 - Le serveur refuse toute sortie du dossier partagé (vérification par chemin canonique).
@@ -111,5 +140,5 @@ empreinte annoncée = celle du certificat présenté. Port 53317 en TCP et UDP.
 
 ## État
 
-Voir `CHANGELOG.md`. Hors Android : 16 + 23 essais, tous réussis. Sur téléphone : à confirmer avec
+Voir `CHANGELOG.md`. Hors Android : 16 + 23 + 28 essais, tous réussis. Sur téléphone : à confirmer avec
 l'application de test.

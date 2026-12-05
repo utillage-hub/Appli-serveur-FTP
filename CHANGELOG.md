@@ -1,5 +1,31 @@
 # Historique
 
+## 0.4.0 — 05/12/2026
+
+Sauvegarde chiffrée sur un NAS du réseau local (partage Windows SMB 2/3), facultative.
+
+### Ajouté
+- `SauvegardeReseau` (sans classe Android) : connexion SMB par **smbj**, archive ZIP chiffrée
+  au fil de l'eau (AES-256-GCM par morceaux de 1 Mo, PBKDF2-HMAC-SHA256 à 210 000 tours,
+  écrit à la main pour Android 7), envoi sous un nom provisoire puis renommage, rotation
+  des N dernières, liste, restauration en deux passages (tout vérifier, puis écrire),
+  chemins piégés refusés, adresse `\\NAS\partage\dossier` ou `smb://` comprise.
+  Lecture du NAS par blocs bornés (certains serveurs coupent la connexion sur une lecture
+  après la fin).
+- `PontSauvegarde` (`window.NBSauvegarde`) : réglages, test, envoi à la demande ou
+  automatique (reporté hors réseau local), liste, restauration sans rien écraser
+  (fichiers différents rangés dans `restauration/<date>/`), journal de 30 entrées.
+- `CoffreSauvegarde` : mots de passe chiffrés par une clé AndroidKeyStore.
+- `web/sauvegarde-reseau.js` et `.css` : panneau complet (état, envoi avec progression,
+  liste et restauration avec confirmation, fréquence, réglages avec contrôles de saisie,
+  journal, oubli en deux appuis) et `NasSauvegarde.auto()` pour l'ouverture de l'appli.
+- `tests/EssaiSauvegarde.java` : 28 essais, dont un vrai partage SMB 2 local (impacket).
+- Appli de test : section « Sauvegarde sur un NAS » du dossier partagé.
+
+### À savoir pour les hôtes
+- Rien ne change pour le partage, le FTP et LocalSend : la sauvegarde est un pont à part.
+- Nouvelle dépendance si on l'utilise : `com.hierynomus:smbj:0.13.0`. Aucune permission en plus.
+
 ## 0.3.0 — 05/12/2026
 
 Compatibilité LocalSend (protocole v2.2), **réécrite en Java sans dépendance** : le module
