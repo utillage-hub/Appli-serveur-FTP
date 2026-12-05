@@ -15,6 +15,10 @@ application en intègre une copie figée, aucune variante propre à une applicat
   Changer l'un d'eux = version majeure, et le noter dans `CHANGELOG.md`.
 - `ServeurFtp` et `ClientFtp` ne doivent dépendre d'aucune classe Android (essais sur poste).
 - Les essais vont dans `tests/` et doivent pouvoir se relancer.
+- LocalSend : **compatible, mais indépendant**. Le protocole est réécrit ici (`LocalSend`,
+  `IdentiteTls`, `Json`), sans code ni bibliothèque LocalSend, et reste désactivable. Le
+  partage par navigateur (QR, HTTP) et le FTP restent le cœur. `LocalSend`, `IdentiteTls`
+  et `Json` ne dépendent d'aucune classe Android.
 
 ## Intégrer dans une application
 Voir `README.md`, section « Intégrer dans un projet ».

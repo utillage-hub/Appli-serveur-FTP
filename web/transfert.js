@@ -36,14 +36,18 @@ function ftUrl(etat){
                       : 'ftp://'+etat.adresses[0]+':'+etat.port;
 }
 
-function ftpAppel(nom,arg){ try{ const P=window.NB; if(!P||typeof P[nom]!=='function') return null;
+// Le pont peut être l'objet NB de l'hôte, ou PontTransfert du module exposé sous NBTransfert.
+function ftPont(nom){ const L=[window.NB,window.NBTransfert];
+  for(let k=0;k<L.length;k++){ const P=L[k]; if(P&&typeof P[nom]==='function') return P; } return null; }
+function ftpAppel2(nom,a,b){ try{ const P=ftPont(nom); if(!P) return null; return P[nom](a,b); }catch(e){ return null; } }
+function ftpAppel(nom,arg){ try{ const P=ftPont(nom); if(!P) return null;
   return arg===undefined?P[nom]():P[nom](arg); }catch(e){ return null; } }
 function ftpJson(nom,arg){ const r=ftpAppel(nom,arg); if(r==null) return null;
   try{ return JSON.parse(r); }catch(e){ return null; } }
 const octets=o=>{ o=+o; if(!isFinite(o)||o<0) return '—';
   if(o<1024) return o+' o'; if(o<1048576) return fmt(o/1024,1)+' ko';
   if(o<1073741824) return fmt(o/1048576,1)+' Mo'; return fmt(o/1073741824,2)+' Go'; };
-const FT_DEF={port:2121,utilisateur:'caisse',motDePasse:'outils',ecriture:true};
+const FT_DEF={port:2121,utilisateur:'caisse',motDePasse:'outils',ecriture:true,localsend:true,alias:'',pin:'',accordAuto:false};
 function ftReglages(){ let r={}; try{ r=JSON.parse(store('ftCfg')||'{}')||{}; }catch(e){ r={}; }
   return Object.assign({},FT_DEF,r); }
 function ftClient(){ let r={}; try{ r=JSON.parse(store('ftCli')||'{}')||{}; }catch(e){ r={}; }
@@ -315,11 +319,12 @@ function netDoc(sec,hote){
 
 
 function ftCard(){
-  const dispo=typeof NB!=='undefined'&&NB&&typeof NB.ftpDemarrer==='function';
+  const dispo=!!ftPont('ftpDemarrer');
   const c=ftReglages(), k=ftClient();
   const champ=(id,lib,val,type,ph)=>'<label class="ccf" for="'+id+'"><span class="ccl">'+esc(lib)+'</span>'+
     '<input id="'+id+'" type="'+(type||'text')+'" autocomplete="off" autocapitalize="none" spellcheck="false" value="'+esc(val==null?'':String(val))+'"'+(ph?' placeholder="'+esc(ph)+'"':'')+'></label>';
   return '<section class="card" id="ftCard"><h2>Transfert de fichiers</h2>'+
+  '<div class="ftdem" id="ftDem" hidden></div>'+
   (dispo?'':'<p class="ccwarn">Cet écran a besoin de l\'application Android : seule elle peut ouvrir un partage sur le réseau. Dans le navigateur, les réglages se préparent mais le partage ne démarre pas.</p>')+
   '<div class="seg ftmode" role="group" aria-label="Sens du transfert">'+
     '<button data-md="rec" aria-pressed="true">Partager depuis ce téléphone</button>'+
@@ -334,10 +339,26 @@ function ftCard(){
     '<div class="ftetat" id="ftEtat"></div>'+
     '<button class="ftgo" id="ftGo" type="button"></button>'+
     '<div class="ftdiag" id="ftDiag"></div>'+
+    '<div class="ftls" id="ftLs" hidden>'+
+      '<div class="fthead"><h3>Appareils LocalSend à proximité</h3><button class="btn" type="button" data-a="lsChercher">Rechercher</button></div>'+
+      '<p class="note" id="ftLsQui"></p>'+
+      '<div class="ftliste" id="ftLsListe"></div>'+
+      '<p class="ftmsg" id="ftLsMsg"></p>'+
+      '<details class="sec ftsec"><summary>Appareil introuvable ou protégé par un code</summary><div class="secb">'+
+        '<div class="ccin">'+champ('ftLsIp','Adresse de l\'appareil','','text','192.168.1.30')+champ('ftLsPinD','PIN de l\'appareil (si demandé)','','text')+'</div>'+
+        '<div class="ftacts"><button class="btn" type="button" data-a="lsAjouter">Ajouter cet appareil</button></div>'+
+        '<p class="note">L\'adresse s\'affiche dans LocalSend sur l\'autre appareil (Réception, en touchant le nom). Le PIN n\'est utile que si l\'autre appareil en a mis un.</p>'+
+      '</div></details>'+
+    '</div>'+
     '<div class="ftmode-aide" id="ftAide"></div>'+
     '<details class="sec ftsec"><summary>Réglages du partage</summary><div class="secb">'+
       '<div class="ccin">'+champ('ftPort','Port',c.port)+champ('ftUser','Identifiant',c.utilisateur)+champ('ftPass','Mot de passe',c.motDePasse)+'</div>'+
       '<label class="ftcase"><input type="checkbox" id="ftEcr"'+(c.ecriture?' checked':'')+'> <span>Autoriser le dépôt de fichiers (sinon le partage est en lecture seule)</span></label>'+
+      '<p class="mh">LocalSend</p>'+
+      '<label class="ftcase"><input type="checkbox" id="ftLsOn"'+(c.localsend?' checked':'')+'> <span>Compatible LocalSend : les appareils qui ont l\'appli LocalSend voient ce téléphone</span></label>'+
+      '<div class="ccin">'+champ('ftLsNom','Nom sur le réseau',c.alias,'text','Nom du téléphone')+champ('ftLsPin','Code PIN (facultatif)',c.pin,'text')+'</div>'+
+      '<label class="ftcase"><input type="checkbox" id="ftLsAuto"'+(c.accordAuto?' checked':'')+'> <span>Accepter les envois LocalSend sans demander</span></label>'+
+      '<p class="note">Les réglages LocalSend s\'appliquent à la prochaine ouverture du partage. Avec un PIN, l\'appareil d\'en face doit le saisir avant d\'envoyer.</p>'+
       '<p class="note">Laisser l\'identifiant et le mot de passe vides ouvre le partage à tout le monde sur le réseau. Le port doit rester au-dessus de 1024.</p>'+
     '</div></details>'+
   '</div>'+
@@ -368,17 +389,24 @@ function ftCard(){
 
 function ftBind(view){
   const card=view.querySelector('#ftCard'); if(!card) return;
-  const dispo=typeof NB!=='undefined'&&NB&&typeof NB.ftpDemarrer==='function';
+  const dispo=!!ftPont('ftpDemarrer');
   const zEtat=card.querySelector('#ftEtat'), bGo=card.querySelector('#ftGo'), zAide=card.querySelector('#ftAide'),
         zListe=card.querySelector('#ftListe'), zLog=card.querySelector('#ftLog'), zDoss=card.querySelector('#ftDossier'),
-        zMsg=card.querySelector('#ftcMsg'), zDist=card.querySelector('#ftcDist');
+        zMsg=card.querySelector('#ftcMsg'), zDist=card.querySelector('#ftcDist'),
+        zDem=card.querySelector('#ftDem'), zLs=card.querySelector('#ftLs'), zLsListe=card.querySelector('#ftLsListe'),
+        zLsQui=card.querySelector('#ftLsQui'), zLsMsg=card.querySelector('#ftLsMsg');
+  let demVue=null;
   let mode=store('ftMode')==='env'?'env':'rec', etat=null, coches={};
 
   function lireReglages(){
     const c={port:Math.round(parse(card.querySelector('#ftPort').value))||FT_DEF.port,
       utilisateur:card.querySelector('#ftUser').value.trim(),
       motDePasse:card.querySelector('#ftPass').value,
-      ecriture:card.querySelector('#ftEcr').checked};
+      ecriture:card.querySelector('#ftEcr').checked,
+      localsend:card.querySelector('#ftLsOn').checked,
+      alias:card.querySelector('#ftLsNom').value.trim(),
+      pin:card.querySelector('#ftLsPin').value.trim(),
+      accordAuto:card.querySelector('#ftLsAuto').checked};
     if(c.port<1024||c.port>65535) c.port=FT_DEF.port;
     store('ftCfg',JSON.stringify(c)); return c;
   }
@@ -440,8 +468,39 @@ function ftBind(view){
           '<button class="btn" type="button" data-f="partager" data-n="'+esc(x.nom)+'">Partager</button>'+
           '<button class="btn danger" type="button" data-f="suppr" data-n="'+esc(x.nom)+'">Supprimer</button>')+'</span></div>';
     }).join(''):'<p class="hint" style="margin:0">Aucun fichier pour l\'instant.</p>';
+    rendreLocalSend(actif);
     const j=etat.journal||[];
     zLog.innerHTML=j.length?j.map(function(l){ return '<div class="ftlg">'+esc(l)+'</div>'; }).join(''):'<p class="hint" style="margin:0">Rien à signaler.</p>';
+  }
+
+  function rendreLocalSend(actif){
+    const l=etat&&etat.ls;
+    const d=l&&l.demande;
+    zDem.hidden=!d;
+    if(!d) demVue=null;
+    else if(demVue!==d.session){
+      demVue=d.session;
+      const f=d.fichiers||[];
+      zDem.innerHTML='<p class="ftdemt"><b>'+esc(d.alias)+'</b> veut t\'envoyer '+f.length+' fichier'+(f.length>1?'s':'')+' ('+octets(d.total)+')</p>'+
+        '<ul class="ftdeml">'+f.slice(0,5).map(function(x){ return '<li>'+esc(x.nom)+' <i>'+octets(x.taille)+'</i></li>'; }).join('')+
+        (f.length>5?'<li>… et '+(f.length-5)+' autre'+(f.length-5>1?'s':'')+'</li>':'')+'</ul>'+
+        '<div class="ftacts"><button class="btn" type="button" data-dem="0">Refuser</button>'+
+        '<button class="btn solid" type="button" data-dem="1">Accepter</button></div>'+
+        '<p class="note">Envoi LocalSend depuis '+esc(d.ip)+'. Sans réponse, il est refusé au bout de deux minutes.</p>';
+      haptic();
+    }
+    const voir=!!(actif&&l&&l.active);
+    zLs.hidden=!voir;
+    if(!voir) return;
+    zLsQui.textContent=l.actif?('Ce téléphone apparaît sous le nom « '+l.alias+' » dans LocalSend.'):'LocalSend démarre… (la première fois, la clé de sécurité se crée : quelques secondes).';
+    const a=l.appareils||[];
+    const sel=Object.keys(coches).filter(function(k){ return coches[k]; }).length;
+    zLsListe.innerHTML=a.length?a.map(function(x){
+      const genre={mobile:'Téléphone',desktop:'Ordinateur',web:'Navigateur',headless:'Serveur',server:'Serveur'}[x.type]||'Appareil';
+      return '<div class="ftf"><span class="ftfn">'+esc(x.alias)+'<i>'+esc(genre+(x.modele?' · '+x.modele:'')+' · '+x.ip)+'</i></span>'+
+        '<span class="ftfa"><button class="btn solid" type="button" data-ls="'+esc(x.empreinte)+'"'+(sel?'':' disabled')+'>'+
+        (sel?'Envoyer '+sel+' fichier'+(sel>1?'s':''):'Coche des fichiers')+'</button></span></div>';
+    }).join(''):'<p class="hint" style="margin:0">Aucun appareil pour l\'instant. Ouvre LocalSend sur l\'ordinateur ou l\'autre téléphone (même Wi-Fi), puis touche « Rechercher ».</p>';
   }
 
   function majMode(){
@@ -463,9 +522,28 @@ function ftBind(view){
       }
       rafraichir(); return;
     }
+    const dm=e.target.closest('[data-dem]');
+    if(dm){
+      const d=etat&&etat.ls&&etat.ls.demande; if(!d) return;
+      ftpAppel2('lsRepondre',d.session,dm.dataset.dem==='1');
+      toast(dm.dataset.dem==='1'?'Réception acceptée.':'Envoi refusé.');
+      zDem.hidden=true; setTimeout(rafraichir,400); return;
+    }
+    const ls=e.target.closest('[data-ls]');
+    if(ls){
+      const noms=Object.keys(coches).filter(function(k){ return coches[k]; });
+      if(!noms.length){ toast('Coche d\'abord les fichiers à envoyer.'); return; }
+      zLsMsg.textContent='Préparation de l\'envoi…'; zLsMsg.className='ftmsg';
+      ftpAppel('lsEnvoyer',JSON.stringify({empreinte:ls.dataset.ls,fichiers:noms,pin:card.querySelector('#ftLsPinD').value.trim()}));
+      return;
+    }
     const a=e.target.closest('[data-a]');
     if(a){
       const q=a.dataset.a;
+      if(q==='lsChercher'){ zLsMsg.textContent='Recherche des appareils LocalSend…'; zLsMsg.className='ftmsg'; ftpAppel('lsRechercher'); }
+      if(q==='lsAjouter'){ const ip=card.querySelector('#ftLsIp').value.trim();
+        if(!/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)){ toast('Donne une adresse du genre 192.168.1.30.'); return; }
+        zLsMsg.textContent='Connexion à '+ip+'…'; zLsMsg.className='ftmsg'; ftpAppel('lsAjouter',ip); }
       if(q==='copier'){ const u=ftUrl(etat); if(u) clipCopy(u); }
       if(q==='ajouter'){ if(dispo) ftpAppel('ftpAjouter'); else toast('Disponible seulement dans l\'application Android.'); }
       if(q==='tester'){ lancerClient('ftpcLister'); }
@@ -486,11 +564,11 @@ function ftBind(view){
     }
   });
   card.addEventListener('change',function(e){
-    const c=e.target.closest('[data-ck]'); if(c){ coches[c.dataset.ck]=c.checked; return; }
-    if(e.target.id==='ftEcr') lireReglages();
+    const c=e.target.closest('[data-ck]'); if(c){ coches[c.dataset.ck]=c.checked; rendreLocalSend(!!(etat&&etat.actif)); return; }
+    if(e.target.id==='ftEcr'||e.target.id==='ftLsOn'||e.target.id==='ftLsAuto') lireReglages();
   });
   card.addEventListener('input',function(e){
-    if(e.target.closest('.ftvue[data-md="rec"] .ccin')) lireReglages();
+    if(e.target.closest('.ftvue[data-md="rec"] .ftsec .ccin')) lireReglages();
     if(e.target.closest('.ftvue[data-md="env"] .ccin')) lireClient();
   });
 
@@ -505,6 +583,9 @@ function ftBind(view){
       if(!e) ko('Réponse du service','L\'application répond au pont mais pas au service de partage. Ferme et rouvre l\'application.');
       else {
         ok('Réponse du service','État lu correctement.');
+        (e.manque||[]).forEach(function(m){ ko('Installation de l\'application',m); });
+        if(e.manque&&!e.manque.length) ok('Installation de l\'application','Manifeste et permissions en place.');
+        if(e.erreur) ko('Dernière erreur',e.erreur);
         const ad=e.adresses||[];
         if(!ad.length) ko('Adresse sur le réseau','Aucune adresse IPv4 : le téléphone n\'est pas sur un Wi-Fi, ou il est en partage de connexion. Connecte-le au même réseau que l\'autre appareil.');
         else ok('Adresse sur le réseau',ad.join(' · '));
@@ -513,9 +594,20 @@ function ftBind(view){
           if(!e.portWeb) ko('Page navigateur','Le port '+(e.port+1)+' est occupé : seul un logiciel FTP pourra se connecter. Change le port dans les réglages du partage.');
           else ok('Page navigateur','http://'+(ad[0]||'…')+':'+e.portWeb);
         } else ko('Partage ouvert','Le partage est fermé. Touche « Ouvrir le partage ».');
+        if(e.ls&&e.ls.active&&e.actif){
+          if(e.ls.actif) ok('LocalSend','Visible sous le nom « '+e.ls.alias+' » · '+(e.ls.appareils||[]).length+' appareil(s) vu(s).');
+          else ko('LocalSend','Pas démarré. Le journal dit pourquoi (souvent : l\'appli LocalSend est ouverte sur ce même téléphone et occupe le port 53317).');
+        }
         if(e.dossier) ok('Dossier partagé',e.dossier); else ko('Dossier partagé','Aucun dossier : l\'application n\'a pas pu créer son dossier de transfert.');
+        if(e.ecriture!=null) c.ecriture=e.ecriture;   // l'état réel du serveur prime sur les réglages
         if(c.ecriture) ok('Dépôt autorisé','L\'autre appareil peut déposer des fichiers.');
         else ko('Dépôt autorisé','Le partage est en lecture seule : personne ne peut t\'envoyer de fichier. Coche l\'option dans les réglages.');
+        // le téléphone se connecte à lui-même, comme l'appareil d'en face
+        const t=e.actif?ftpJson('ftpTester'):null;
+        if(t&&t.length){
+          t.forEach(function(x){ (x[0]?ok:ko)(x[1],x[2]); });
+          if(t.every(function(x){ return x[0]; })) ok('Si l\'autre appareil n\'y arrive pas','Le téléphone se joint lui-même : le code est hors de cause. Vérifie que les deux sont sur le même Wi-Fi (pas un réseau « invité ») et que la box n\'isole pas ses clients Wi-Fi.');
+        }
       }
     }
     z.innerHTML=L.map(function(l){ return '<div class="ftck'+(l[0]?' ok':' ko')+'"><span>'+(l[0]?'✓':'✗')+'</span><div><b>'+esc(l[1])+'</b><i>'+esc(l[2])+'</i></div></div>'; }).join('');
@@ -543,6 +635,18 @@ function ftBind(view){
     }
     if(r.action==='progres'){ zMsg.textContent='Envoi de '+r.nom+' ('+(r.fait+1)+' sur '+r.total+')…'; zMsg.className='ftmsg'; }
     if(r.action==='fini'){ zMsg.textContent=r.fait+' fichier'+(r.fait>1?'s':'')+' envoyé'+(r.fait>1?'s':'')+'.'; zMsg.className='ftmsg ok'; }
+  };
+  // réponses LocalSend (l'autre appareil doit accepter : ça peut prendre du temps)
+  window.__ls=function(r){
+    if(!card.isConnected) return;
+    if(r.ok===false){
+      zLsMsg.textContent=r.code===401?(r.erreur+' Saisis-le dans « Appareil introuvable ou protégé par un code ».'):r.erreur;
+      zLsMsg.className='ftmsg err'; return; }
+    if(r.action==='attente'){ zLsMsg.textContent='En attente de l\'accord de '+r.alias+'…'; zLsMsg.className='ftmsg'; }
+    if(r.action==='progres'){ zLsMsg.textContent='Envoi de '+r.nom+' ('+(r.fait+1)+' sur '+r.total+')…'; zLsMsg.className='ftmsg'; }
+    if(r.action==='fini'){ zLsMsg.textContent=r.fait+' fichier'+(r.fait>1?'s':'')+' envoyé'+(r.fait>1?'s':'')+' à '+r.alias+'.'; zLsMsg.className='ftmsg ok'; rafraichir(); }
+    if(r.action==='recherche'){ zLsMsg.textContent=r.trouves?(r.trouves+' appareil'+(r.trouves>1?'s':'')+' LocalSend visible'+(r.trouves>1?'s':'')+'.'):'Aucun appareil LocalSend trouvé. Vérifie que LocalSend est ouvert en face, sur le même Wi-Fi.'; zLsMsg.className='ftmsg'+(r.trouves?' ok':' err'); rafraichir(); }
+    if(r.action==='ajoute'){ zLsMsg.textContent=r.alias+' ajouté.'; zLsMsg.className='ftmsg ok'; rafraichir(); }
   };
   window.__ftpAjout=function(k){
     if(!card.isConnected) return;
