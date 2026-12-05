@@ -8,7 +8,7 @@ en mode « application Android nécessaire ».
 | Méthode | Entrée | Sortie | Rôle |
 |---|---|---|---|
 | `ftpDispo()` | — | `"1"` | Le natif sait partager. |
-| `ftpDemarrer(json)` | `{port, utilisateur, motDePasse, ecriture}` | `{ok:true}` ou `{ok:false, erreur}` | Ouvre le partage. |
+| `ftpDemarrer(json)` | `{port, utilisateur, motDePasse, ecriture, localsend, alias, pin, accordAuto}` | `{ok:true}` ou `{ok:false, erreur}` | Ouvre le partage. |
 | `ftpArreter()` | — | — | Ferme le partage et le service. |
 | `ftpEtat()` | — | voir plus bas | État complet, relu toutes les 2,5 s. |
 | `ftpTester()` | — | `[[ok, titre, détail], …]` | Le téléphone se connecte à lui-même (FTP et page). Bloque au plus 3 s. *Depuis 0.2.0.* |
@@ -17,6 +17,10 @@ en mode « application Android nécessaire ».
 | `ftpPartager(nom)` | nom de fichier | — | Feuille de partage Android. |
 | `ftpSupprimer(nom)` | nom de fichier | `"1"` ou `null` | Supprime du dossier partagé. |
 | `ftpcLister(json)` | `{hote, port, utilisateur, motDePasse, chemin}` | — (rappel `__ftpc`) | Teste la connexion et liste le serveur distant. |
+| `lsRechercher()` | — | — (rappel `__ls`) | Relance les annonces LocalSend et balaie le sous-réseau. *0.3.0* |
+| `lsAjouter(ip)` | adresse IPv4 | — (rappel `__ls`) | Ajoute un appareil LocalSend par son adresse. *0.3.0* |
+| `lsEnvoyer(json)` | `{empreinte, fichiers[], pin}` | — (rappel `__ls`) | Envoie les fichiers cochés à un appareil LocalSend. *0.3.0* |
+| `lsRepondre(session, oui)` | identifiant, booléen | — | Accepte ou refuse une demande de réception. *0.3.0* |
 | `ftpcEnvoyer(json)` | la même chose, plus `fichiers[]` (noms) | — (rappel `__ftpc`) | Dépose les fichiers cochés. |
 
 ## `ftpEtat()`
@@ -32,6 +36,11 @@ en mode « application Android nécessaire ».
 - `manque[]` : ce qui manque à l'application hôte, en phrases (manifeste, permission
   refusée). Vide si tout est en place. *0.2.0*
 - `ecriture` : l'état réel du serveur, `null` s'il est fermé. *0.2.0*
+- `ls` : `{active, actif, alias, port, empreinte, appareils[], demande}`. *0.3.0*
+  - `active` : la compatibilité est cochée ; `actif` : elle tourne.
+  - `appareils[]` : `[{empreinte, alias, ip, type, modele}]`.
+  - `demande` : `{session, alias, ip, total, fichiers:[{nom, taille}]}` quand un appareil
+    attend l'accord, sinon absent. Répondre avec `lsRepondre`.
 
 ## Rappels du natif vers la page
 
@@ -43,6 +52,12 @@ Les opérations longues ne bloquent pas : le natif rappelle la page.
   - `{action:"liste", dossier, entrees:[{nom, dossier, taille}]}`
   - `{action:"progres", nom, fait, total}`
   - `{action:"fini", fait}`
+
+- `window.__ls(r)` : *0.3.0*
+  - `{ok:false, erreur, code}` (`code` 401 = PIN, 403 = refusé, 409 = occupé)
+  - `{action:"attente", alias}` : l'autre appareil doit accepter
+  - `{action:"progres", nom, fait, total}`, `{action:"fini", fait, alias}`
+  - `{action:"recherche", trouves}`, `{action:"ajoute", alias}`
 
 Les appels synchrones doivent rendre la main vite (ils tournent sur le fil du pont
 JavaScript, pas sur le fil principal).

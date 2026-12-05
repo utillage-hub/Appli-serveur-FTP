@@ -71,6 +71,8 @@ public class PontTransfert {
     public String ftpDemarrer(String json) {
         try {
             JSONObject o = new JSONObject(json == null ? "{}" : json);
+            ServiceFtp.reglerLocalSend(o.optBoolean("localsend", true), o.optString("alias", ""),
+                    o.optString("pin", ""), o.optBoolean("accordAuto", false));
             ServiceFtp.ouvrir(activite.getApplicationContext(), dossier, o.optInt("port", 2121),
                     o.optString("utilisateur", ""), o.optString("motDePasse", ""), o.optBoolean("ecriture", true));
             return "{\"ok\":true}";
@@ -94,8 +96,10 @@ public class PontTransfert {
             o.put("dossier", dossier.getAbsolutePath());
             o.put("prive", prive);
             o.put("ecriture", s != null ? s.ecriture() : JSONObject.NULL);
-            o.put("recus", (s != null ? s.recus() : 0) + (w != null ? w.recus() : 0));
-            o.put("envoyes", (s != null ? s.envoyes() : 0) + (w != null ? w.envoyes() : 0));
+            LocalSend ls = ServiceFtp.localSend();
+            o.put("recus", (s != null ? s.recus() : 0) + (w != null ? w.recus() : 0) + (ls != null ? ls.recus() : 0));
+            o.put("envoyes", (s != null ? s.envoyes() : 0) + (w != null ? w.envoyes() : 0) + (ls != null ? ls.envoyes() : 0));
+            o.put("ls", etatLocalSend(ls));
             o.put("erreur", ServiceFtp.erreur() != null ? ServiceFtp.erreur() : JSONObject.NULL);
             o.put("manque", new JSONArray(ServiceFtp.manques(activite)));
             JSONArray f = new JSONArray();
@@ -105,6 +109,7 @@ public class PontTransfert {
                     public int compare(File a, File b) { return Long.compare(b.lastModified(), a.lastModified()); }
                 });
                 for (File x : l) {
+                    if (x.getName().startsWith(".")) continue;     // fichiers en cours de réception LocalSend
                     JSONObject e = new JSONObject();
                     e.put("nom", x.getName());
                     e.put("taille", x.isDirectory() ? -1 : x.length());
@@ -118,6 +123,105 @@ public class PontTransfert {
         } catch (Exception e) {
             return null;
         }
+    }
+
+    private static Object etatLocalSend(LocalSend l) throws Exception {
+        JSONObject o = new JSONObject();
+        o.put("active", ServiceFtp.localSendActif());
+        o.put("actif", l != null && l.tourne());
+        o.put("alias", l != null ? l.alias() : ServiceFtp.aliasParDefaut());
+        if (l == null) return o;
+        o.put("port", l.port());
+        o.put("empreinte", l.empreinte().substring(0, 8));
+        JSONArray a = new JSONArray();
+        for (LocalSend.Appareil x : l.appareils()) {
+            JSONObject j = new JSONObject();
+            j.put("empreinte", x.empreinte); j.put("alias", x.alias); j.put("ip", x.ip);
+            j.put("type", x.type == null ? JSONObject.NULL : x.type);
+            j.put("modele", x.modele == null ? JSONObject.NULL : x.modele);
+            a.put(j);
+        }
+        o.put("appareils", a);
+        LocalSend.Demande d = l.demande();
+        if (d != null) {
+            JSONObject j = new JSONObject();
+            j.put("session", d.session); j.put("alias", d.alias); j.put("ip", d.ip); j.put("total", d.total);
+            JSONArray f = new JSONArray();
+            for (java.util.Map<String, Object> x : d.fichiers) {
+                JSONObject e = new JSONObject();
+                e.put("nom", Json.texte(x, "fileName", "?"));
+                e.put("taille", Json.nombre(x, "size", 0));
+                f.put(e);
+            }
+            j.put("fichiers", f);
+            o.put("demande", j);
+        }
+        return o;
+    }
+
+    // ---------- LocalSend ----------
+
+    /** Relance les annonces et balaie le sous-réseau. Rappel : __ls({action:"recherche", trouves}). */
+    @JavascriptInterface
+    public void lsRechercher() {
+        final LocalSend l = ServiceFtp.localSend();
+        if (l == null) { rappel("__ls", erreur("LocalSend n'est pas démarré : ouvre le partage.")); return; }
+        new Thread(new Runnable() { public void run() {
+            l.annoncer();
+            int n = l.balayer(ServiceFtp.adresses());
+            rappel("__ls", "{\"action\":\"recherche\",\"trouves\":" + Math.max(n, l.appareils().size()) + "}");
+        }}, "transfert-ls-recherche").start();
+    }
+
+    /** Ajoute un appareil par son adresse (quand ni l'annonce ni le balayage ne passent). */
+    @JavascriptInterface
+    public void lsAjouter(final String ip) {
+        final LocalSend l = ServiceFtp.localSend();
+        if (l == null) { rappel("__ls", erreur("LocalSend n'est pas démarré : ouvre le partage.")); return; }
+        new Thread(new Runnable() { public void run() {
+            try {
+                LocalSend.Appareil a = l.enregistrer(ip.trim(), LocalSend.PORT, "https", null);
+                rappel("__ls", "{\"action\":\"ajoute\",\"alias\":" + JSONObject.quote(a != null ? a.alias : ip) + "}");
+            } catch (Exception e) {
+                rappel("__ls", erreur("Aucun appareil LocalSend à " + ip + " (" + e.getMessage() + ")."));
+            }
+        }}, "transfert-ls-ajout").start();
+    }
+
+    /** Envoie les fichiers cochés : {empreinte, fichiers[], pin}. Rappels __ls progres / fini / erreur. */
+    @JavascriptInterface
+    public void lsEnvoyer(final String json) {
+        final LocalSend l = ServiceFtp.localSend();
+        if (l == null) { rappel("__ls", erreur("LocalSend n'est pas démarré : ouvre le partage.")); return; }
+        new Thread(new Runnable() { public void run() {
+            try {
+                JSONObject o = new JSONObject(json);
+                final LocalSend.Appareil a = l.appareil(o.optString("empreinte", ""));
+                if (a == null) throw new Exception("Cet appareil n'est plus visible. Relance la recherche.");
+                JSONArray noms = o.optJSONArray("fichiers");
+                List<File> f = new ArrayList<File>();
+                for (int k = 0; noms != null && k < noms.length(); k++) { File x = fichier(noms.getString(k)); if (x != null) f.add(x); }
+                if (f.isEmpty()) throw new Exception("Aucun fichier à envoyer.");
+                rappel("__ls", "{\"action\":\"attente\",\"alias\":" + JSONObject.quote(a.alias) + "}");
+                int n = l.envoyer(a, f, o.optString("pin", ""), new LocalSend.Progres() {
+                    public void fichier(String nom, int fait, int total) {
+                        if (nom != null) rappel("__ls", "{\"action\":\"progres\",\"nom\":" + JSONObject.quote(nom) + ",\"fait\":" + fait + ",\"total\":" + total + "}");
+                    }
+                });
+                rappel("__ls", "{\"action\":\"fini\",\"fait\":" + n + ",\"alias\":" + JSONObject.quote(a.alias) + "}");
+            } catch (LocalSend.Refus r) {
+                rappel("__ls", "{\"ok\":false,\"code\":" + r.code + ",\"erreur\":" + JSONObject.quote(r.getMessage()) + "}");
+            } catch (Exception e) {
+                rappel("__ls", erreur(e.getMessage() != null ? e.getMessage() : e.toString()));
+            }
+        }}, "transfert-ls-envoi").start();
+    }
+
+    /** Réponse de l'utilisateur à une demande de réception. */
+    @JavascriptInterface
+    public void lsRepondre(String session, boolean oui) {
+        LocalSend l = ServiceFtp.localSend();
+        if (l != null) l.repondre(session, oui);
     }
 
     /** Vérification approfondie : le téléphone se connecte à lui-même. Bloque au plus 3 s. */

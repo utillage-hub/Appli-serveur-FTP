@@ -26,6 +26,9 @@ java/fr/utillage/transfert/
   ServiceFtp.java          service de premier plan Android : garde le partage en vie, tient le WifiLock,
                            relit le manifeste installé et dit ce qui manque, se teste lui-même
   PontTransfert.java       le pont window.NB prêt à l'emploi : l'hôte n'a plus à le réécrire
+  LocalSend.java           compatibilité LocalSend v2 (découverte, réception, envoi), sans dépendance
+  IdentiteTls.java         clé et certificat auto-signé de l'appareil, TLS mutuel
+  Json.java                JSON minimal, pour que tout s'essaie hors Android
   FournisseurFichiers.java « Ouvrir » et « Partager » un fichier reçu, sans androidx
 web/
   qr.js                    encodeur de code QR écrit à la main (mode octet, correction M, versions 1 à 10)
@@ -41,7 +44,8 @@ PONT.md                    le contrat entre la page et le natif
 1. Copier `java/fr/utillage/transfert/` dans les sources Android, et `web/` à côté des
    pages de l'application. Noter la version copiée (`VERSION_TRANSFERT`).
 2. Dans le manifeste, recopier le bloc de `demo/app/src/main/AndroidManifest.xml` repéré
-   « Module transfert de fichiers » : les six permissions, le **service avec
+   « Module transfert de fichiers » : les sept permissions (dont
+   `CHANGE_WIFI_MULTICAST_STATE` pour LocalSend), le **service avec
    `android:foregroundServiceType="dataSync"`** et le **fournisseur de fichiers**. Sans le
    type de service ou sans `FOREGROUND_SERVICE_DATA_SYNC`, Android 14+ arrête le partage
    dès son ouverture.
@@ -65,10 +69,24 @@ PONT.md                    le contrat entre la page et le natif
 Dans un artifact ou un site, sans pont natif, l'écran se charge et explique qu'il faut
 l'application : aucun partage réseau n'est possible depuis une page web.
 
+## LocalSend
+
+Depuis 0.3.0, quand le partage est ouvert, le téléphone apparaît aussi dans l'appli
+[LocalSend](https://localsend.org) des ordinateurs et téléphones du même Wi-Fi, et voit
+ceux qui l'ont. Le protocole est réécrit ici, en Java, sans reprendre de code LocalSend :
+le module ne dépend de rien et ne demande pas d'installer LocalSend. C'est une couche en
+plus, désactivable (« Compatible LocalSend » dans les réglages du partage) ; le partage
+par navigateur et le FTP restent le cœur.
+
+Ce que la spécification publiée ne dit pas et que l'appli officielle exige (relevé dans
+son code) : TLS mutuel, empreinte = SHA-256 du certificat en hexadécimal majuscule,
+empreinte annoncée = celle du certificat présenté. Port 53317 en TCP et UDP.
+
 ## Essayer
 
 - **Hors Android** : `tests/lancer.sh` (FTP aller-retour 3 Mo, dépôt web 4 Mo, noms
-  accentués, sortie du dossier refusée, lecture seule, arrêt propre).
+  accentués, sortie du dossier refusée, lecture seule, arrêt propre ; LocalSend entre
+  deux et trois pairs : TLS mutuel, accord, refus, PIN, 409, 422, multicast).
 - **Sur un téléphone** : compiler l'application de test.
   ```bash
   cd demo && gradle assembleRelease      # ANDROID_HOME pointant sur le SDK
@@ -93,5 +111,5 @@ l'application : aucun partage réseau n'est possible depuis une page web.
 
 ## État
 
-Voir `CHANGELOG.md`. Hors Android : 16 essais sur 16. Sur téléphone : à confirmer avec
+Voir `CHANGELOG.md`. Hors Android : 16 + 23 essais, tous réussis. Sur téléphone : à confirmer avec
 l'application de test.

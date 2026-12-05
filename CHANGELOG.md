@@ -1,5 +1,39 @@
 # Historique
 
+## 0.3.0 — 05/12/2026
+
+Compatibilité LocalSend (protocole v2.2), **réécrite en Java sans dépendance** : le module
+reste indépendant, LocalSend n'est qu'une couche en plus, désactivable dans les réglages.
+
+### Ajouté
+- `LocalSend` : serveur de réception HTTPS (`/register`, `/info`, `/prepare-upload`,
+  `/upload`, `/cancel`), découverte multicast (224.0.0.167:53317, annonce et réponse),
+  balayage du sous-réseau en secours, ajout d'un appareil par son adresse, envoi.
+- Accord de l'utilisateur avant chaque réception (refus automatique au bout de 2 min),
+  PIN facultatif (5 essais), vérification SHA-256 de chaque fichier reçu, une seule
+  réception à la fois (409), lecture seule respectée.
+- `IdentiteTls` : clé RSA-2048 et certificat X.509 auto-signé encodés à la main, gardés
+  dans le dossier privé de l'appli (jamais dans le dossier partagé) : l'empreinte reste
+  stable. TLS mutuel comme l'appli officielle (empreinte = SHA-256 du certificat, en
+  hexadécimal majuscule ; l'empreinte annoncée doit être celle du certificat).
+- `Json` : lecture et écriture JSON sans org.json, pour que tout s'essaie hors Android.
+- Pont : `lsRechercher`, `lsAjouter`, `lsEnvoyer`, `lsRepondre`, rappel `__ls` ;
+  `ftpDemarrer` accepte `localsend`, `alias`, `pin`, `accordAuto` ; `ftpEtat` renvoie `ls`.
+- Écran : bloc « Appareils LocalSend à proximité » (envoi des fichiers cochés), carte
+  « … veut t'envoyer » avec Accepter / Refuser, réglages LocalSend, ligne LocalSend dans
+  la vérification et dans l'auto-test.
+- `tests/EssaiLocalSend.java` : 23 essais (deux et trois pairs en TLS mutuel, multicast).
+  Conformité vérifiée aussi avec openssl (certificat, TLS 1.2 et 1.3) et curl (TLS mutuel,
+  envoi découpé « chunked »).
+
+### À savoir pour les hôtes
+- Nouvelle permission dans le manifeste : `CHANGE_WIFI_MULTICAST_STATE` (sinon Android
+  jette les annonces : les autres appareils ne voient pas le téléphone tout seuls). Son
+  absence est signalée en rouge par la vérification.
+- Port 53317 : si l'appli LocalSend officielle tourne sur le même téléphone, elle l'occupe
+  et la compatibilité ne démarre pas (le journal le dit).
+- Aucun changement cassant : un hôte en 0.2.0 continue de marcher.
+
 ## 0.2.0 — 28/11/2026
 
 Objectif : que le partage marche sur téléphone, et que la vérification dise pourquoi

@@ -50,6 +50,25 @@ public class ServiceFtp extends Service {
     private static final LinkedList<String> journal = new LinkedList<String>();
 
     private WifiManager.WifiLock verrouWifi;
+    private WifiManager.MulticastLock verrouMulticast;   // sans lui, Android jette les annonces LocalSend
+
+    // ---------- LocalSend (compatibilité, désactivable) ----------
+    private static volatile LocalSend ls;
+    private static volatile boolean lsActif = true, lsAuto = false;
+    private static volatile String lsAlias, lsPin;
+
+    /** Réglages LocalSend, pris en compte à la prochaine ouverture du partage. */
+    public static void reglerLocalSend(boolean actif, String alias, String pin, boolean accordAuto) {
+        lsActif = actif;
+        lsAlias = alias == null || alias.trim().isEmpty() ? null : alias.trim();
+        lsPin = pin == null || pin.trim().isEmpty() ? null : pin.trim();
+        lsAuto = accordAuto;
+    }
+    public static LocalSend localSend() { return ls; }
+    public static boolean localSendActif() { return lsActif; }
+    public static String aliasParDefaut() {
+        return lsAlias != null ? lsAlias : (Build.MODEL != null && !Build.MODEL.isEmpty() ? Build.MODEL : "Téléphone");
+    }
 
     /** Activité à ouvrir quand on touche la notification. L'application hôte la renseigne
      *  une fois au démarrage : le module ne connaît pas les écrans du projet qui l'accueille. */
@@ -78,6 +97,9 @@ public class ServiceFtp extends Service {
     }
 
     private static void fermerServeurs() {
+        LocalSend l = ls;
+        ls = null;
+        if (l != null) l.arreter();
         if (web != null) { web.arreter(); web = null; }
         if (serveur != null) { serveur.arreter(); serveur = null; }
     }
@@ -107,6 +129,7 @@ public class ServiceFtp extends Service {
             web = null;
             noter("Page navigateur indisponible (port " + (port + 1) + " occupé).");
         }
+        if (lsActif) demarrerLocalSend(c.getApplicationContext(), s, racine, ecriture);
         try {
             Intent i = new Intent(c, ServiceFtp.class);
             if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i); else c.startService(i);
@@ -117,6 +140,26 @@ public class ServiceFtp extends Service {
             noter(erreur);
             throw new IOException(erreur);
         }
+    }
+
+    /** La première fois, la clé RSA se génère (1 à 3 s sur un téléphone) : hors du fil appelant. */
+    private static void demarrerLocalSend(final Context app, final ServeurFtp proprietaire, final File racine, final boolean ecriture) {
+        new Thread(new Runnable() { public void run() {
+            try {
+                IdentiteTls id = IdentiteTls.chargerOuCreer(new File(app.getFilesDir(), "localsend"));   // hors du dossier partagé
+                String marque = Build.MANUFACTURER == null || Build.MANUFACTURER.isEmpty() ? null
+                        : Build.MANUFACTURER.substring(0, 1).toUpperCase() + Build.MANUFACTURER.substring(1);
+                LocalSend l = new LocalSend(racine, id, aliasParDefaut(), new ServeurFtp.Journal() {
+                    public void ligne(String t) { noter(t); }
+                }).modele(marque).type("mobile").pin(lsPin).accordAuto(lsAuto).ecriture(ecriture);
+                l.demarrer();
+                if (serveur != proprietaire) { l.arreter(); return; }   // partage refermé pendant le démarrage
+                ls = l;
+            } catch (Exception e) {
+                noter("LocalSend indisponible : " + (e.getMessage() != null ? e.getMessage() : e.toString())
+                        + (e instanceof java.net.BindException ? " (port 53317 pris : l'appli LocalSend est-elle ouverte sur ce téléphone ?)" : ""));
+            }
+        }}, "transfert-localsend").start();
     }
 
     public static void fermer(Context c) {
@@ -164,6 +207,7 @@ public class ServiceFtp extends Service {
             exige(m, dec, "android.permission.FOREGROUND_SERVICE", 28, "Android refuse de démarrer le service");
             exige(m, dec, "android.permission.FOREGROUND_SERVICE_DATA_SYNC", 34, "Android 14+ arrête le service dès son démarrage");
             exige(m, dec, "android.permission.POST_NOTIFICATIONS", 33, "la notification du partage reste invisible");
+            if (lsActif) exige(m, dec, "android.permission.CHANGE_WIFI_MULTICAST_STATE", 1, "les appareils LocalSend ne trouvent pas ce téléphone tout seuls");
             if (Build.VERSION.SDK_INT >= 33 && dec.contains("android.permission.POST_NOTIFICATIONS")
                     && c.checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
                 m.add("Notifications refusées pour cette application : le partage marche, mais sa notification est cachée. À autoriser dans les réglages d'Android.");
@@ -207,6 +251,17 @@ public class ServiceFtp extends Service {
         if (portWeb() > 0) {
             r.add(essai(ip, portWeb(), "GET / HTTP/1.0\r\nHost: " + ip + "\r\n\r\n", "HTTP/1.", "Page navigateur (" + ip + ":" + portWeb() + ")"));
         }
+        if (lsActif) {
+            LocalSend l = ls;
+            String t = "LocalSend (" + ip + ":" + LocalSend.PORT + ")";
+            if (l == null) r.add("0|" + t + "|Pas démarré : regarde le journal.");
+            else {
+                Socket s = new Socket();
+                try { s.connect(new InetSocketAddress(ip, l.port()), 1500); r.add("1|" + t + "|Port ouvert, « " + l.alias() + " » visible des autres appareils LocalSend."); }
+                catch (Exception e) { r.add("0|" + t + "|Injoignable depuis le téléphone lui-même : " + e.getMessage()); }
+                finally { try { s.close(); } catch (IOException ignore) { } }
+            }
+        }
         return r;
     }
 
@@ -241,6 +296,15 @@ public class ServiceFtp extends Service {
                         : WifiManager.WIFI_MODE_FULL_HIGH_PERF, "transfert:ftp");
                 verrouWifi.setReferenceCounted(false);
                 verrouWifi.acquire();
+                if (lsActif) {
+                    try {
+                        verrouMulticast = w.createMulticastLock("transfert:localsend");
+                        verrouMulticast.setReferenceCounted(false);
+                        verrouMulticast.acquire();
+                    } catch (SecurityException e) {
+                        noter("LocalSend : permission CHANGE_WIFI_MULTICAST_STATE absente, découverte automatique limitée.");
+                    }
+                }
             }
         } catch (Exception ignore) { }
         return START_NOT_STICKY;      // si Android nous arrête, on ne relance pas un partage à l'insu de l'utilisateur
@@ -308,6 +372,8 @@ public class ServiceFtp extends Service {
     @Override
     public void onDestroy() {
         try { if (verrouWifi != null && verrouWifi.isHeld()) verrouWifi.release(); } catch (Exception ignore) { }
+        try { if (verrouMulticast != null && verrouMulticast.isHeld()) verrouMulticast.release(); } catch (Exception ignore) { }
+        verrouMulticast = null;
         verrouWifi = null;
         fermerServeurs();
         super.onDestroy();
