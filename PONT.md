@@ -32,6 +32,7 @@ en mode « application Android nécessaire ».
 
 - `fichiers[]` : `[{nom, taille, date}]`, `taille` à `-1` pour un dossier.
 - `journal[]` : les 60 dernières lignes, la plus récente en tête.
+- `connectes` : appareils qui ont la page ouverte en ce moment. *0.5.0*
 - `erreur` : dernière raison d'échec (service refusé par Android, arrêt forcé), ou `null`. *0.2.0*
 - `manque[]` : ce qui manque à l'application hôte, en phrases (manifeste, permission
   refusée). Vide si tout est en place. *0.2.0*

@@ -42,6 +42,7 @@ public class ServiceFtp extends Service {
 
     private static final String CANAL = "transfert";
     private static final int NOTIF = 4201;
+    private static final String ARRETER = "fr.utillage.transfert.ARRETER";   // bouton de la notification
 
     private static ServeurFtp serveur;
     private static ServeurWeb web;          // page de partage : c'est elle que vise le code QR
@@ -288,6 +289,13 @@ public class ServiceFtp extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int drapeaux, int id) {
+        if (intent != null && ARRETER.equals(intent.getAction())) {   // « Arrêter le partage » depuis la barre de notification
+            noter("Partage arrêté depuis la notification.");
+            fermerServeurs();
+            stopForeground(true);
+            stopSelf();
+            return START_NOT_STICKY;
+        }
         if (!demarrerNotification()) return START_NOT_STICKY;
         try {
             WifiManager w = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
@@ -330,9 +338,15 @@ public class ServiceFtp extends Service {
                     Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
 
             Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, CANAL) : new Notification.Builder(this);
-            b.setContentTitle("Partage de fichiers ouvert");
+            b.setContentTitle("Partage de fichiers actif");
             b.setContentText(texte);
-            b.setSmallIcon(android.R.drawable.stat_sys_upload);
+            // icône fixe : celle d'Android (stat_sys_upload) est animée et fait croire à un téléchargement sans fin
+            if (Build.VERSION.SDK_INT >= 23) b.setSmallIcon(icone()); else b.setSmallIcon(android.R.drawable.stat_sys_upload_done);
+            b.setOnlyAlertOnce(true);
+            b.setShowWhen(false);
+            PendingIntent arret = PendingIntent.getService(this, 1, new Intent(this, ServiceFtp.class).setAction(ARRETER),
+                    Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
+            b.addAction(new Notification.Action.Builder(null, "Arrêter le partage", arret).build());
             b.setOngoing(true);
             if (ouvrir != null) b.setContentIntent(ouvrir);
             if (Build.VERSION.SDK_INT >= 21) b.setVisibility(Notification.VISIBILITY_PUBLIC);
@@ -354,6 +368,22 @@ public class ServiceFtp extends Service {
             stopSelf();
             return false;
         }
+    }
+
+    /** Un dossier et deux flèches, dessinés ici : le module n'a pas de ressources à faire recopier par l'hôte. */
+    private static android.graphics.drawable.Icon icone() {
+        int t = 96;
+        android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(t, t, android.graphics.Bitmap.Config.ARGB_8888);
+        android.graphics.Canvas c = new android.graphics.Canvas(b);
+        android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        p.setColor(0xFFFFFFFF); p.setStyle(android.graphics.Paint.Style.STROKE); p.setStrokeWidth(8);
+        p.setStrokeJoin(android.graphics.Paint.Join.ROUND); p.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+        android.graphics.Path d = new android.graphics.Path();
+        d.moveTo(10, 78); d.lineTo(10, 20); d.lineTo(36, 20); d.lineTo(46, 32); d.lineTo(86, 32); d.lineTo(86, 78); d.close();
+        d.moveTo(36, 68); d.lineTo(36, 46); d.moveTo(28, 54); d.lineTo(36, 46); d.lineTo(44, 54);
+        d.moveTo(60, 44); d.lineTo(60, 66); d.moveTo(52, 58); d.lineTo(60, 66); d.lineTo(68, 58);
+        c.drawPath(d, p);
+        return android.graphics.drawable.Icon.createWithBitmap(b);
     }
 
     /** Android 15+ : un service dataSync est arrêté au bout de 6 h cumulées par jour. */

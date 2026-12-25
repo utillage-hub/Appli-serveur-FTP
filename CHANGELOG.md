@@ -1,5 +1,14 @@
 # Historique
 
+## 0.5.0 — 26/12/2026
+- **Notification** : icône fixe (dossier et deux flèches) au lieu de la flèche animée d'Android, et bouton « Arrêter le
+  partage » dans la barre.
+- **Page de l'ordinateur** : la liste se met à jour toute seule (`/liste.json`, relue toutes les 2 s), les nouveaux
+  fichiers sont signalés, dépôt par glisser-déposer avec progression. Elle dit quand le partage est arrêté et reprend seule.
+- **Écran du téléphone** : partage ouvert = une ligne d'état ; le code se replie dès qu'un appareil est connecté
+  (`connectes` dans `ftpEtat()`). « Ajouter des fichiers » passe en premier, réglages et serveur FTP distant repliés.
+- Un fichier en cours de copie reste caché, un envoi coupé n'est plus gardé à moitié.
+
 ## 0.4.1 — 25/12/2026
 Corrections d'affichage reprises de la Caisse à Outils (v1.26), pour qu'elles vivent dans le dépôt de référence.
 - Sur téléphone, les tableaux larges de la base informatique se replient en fiches : chaque cellule garde son

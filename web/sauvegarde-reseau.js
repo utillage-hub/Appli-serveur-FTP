@@ -1,4 +1,4 @@
-/* Sauvegarde sur un NAS — module transfert de fichiers (0.4.1).
+/* Sauvegarde sur un NAS — module transfert de fichiers (0.5.0).
    Le panneau se pose dans n'importe quel conteneur de l'application hôte :
      NasSauvegarde.dispo()                      vrai si le pont natif est là (application Android)
      NasSauvegarde.ouvrir(conteneur, options)   affiche le panneau ; renvoie { fermer() }

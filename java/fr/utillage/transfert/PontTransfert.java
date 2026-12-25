@@ -98,6 +98,7 @@ public class PontTransfert {
             o.put("ecriture", s != null ? s.ecriture() : JSONObject.NULL);
             LocalSend ls = ServiceFtp.localSend();
             o.put("recus", (s != null ? s.recus() : 0) + (w != null ? w.recus() : 0) + (ls != null ? ls.recus() : 0));
+            o.put("connectes", w != null ? w.connectes() : 0);     // navigateurs qui ont la page ouverte en ce moment
             o.put("envoyes", (s != null ? s.envoyes() : 0) + (w != null ? w.envoyes() : 0) + (ls != null ? ls.envoyes() : 0));
             o.put("ls", etatLocalSend(ls));
             o.put("erreur", ServiceFtp.erreur() != null ? ServiceFtp.erreur() : JSONObject.NULL);
@@ -290,17 +291,20 @@ public class PontTransfert {
         int p = nom.lastIndexOf('.');
         if (p > 0) { base = nom.substring(0, p); ext = nom.substring(p); }
         while (cible.exists()) cible = new File(dossier, base + " (" + (k++) + ")" + ext);
-        InputStream in = null; OutputStream out = null;
+        InputStream in = null; OutputStream out = null; File tmp = null;
         try {
             in = activite.getContentResolver().openInputStream(u);
             if (in == null) return false;
-            out = new FileOutputStream(cible);
+            tmp = new File(dossier, "." + cible.getName() + ".partiel");   // invisible en face tant qu'il n'est pas entier
+            out = new FileOutputStream(tmp);
             byte[] b = new byte[65536]; int n;
             while ((n = in.read(b)) > 0) out.write(b, 0, n);
+            out.close(); out = null;
+            if (!tmp.renameTo(cible)) throw new java.io.IOException("copie impossible");
             ServiceFtp.noter("Ajouté depuis le téléphone : " + cible.getName());
             return true;
         } catch (Exception e) {
-            cible.delete();
+            if (tmp != null) tmp.delete();
             ServiceFtp.noter("Ajout impossible : " + nom + " (" + e.getMessage() + ")");
             return false;
         } finally {

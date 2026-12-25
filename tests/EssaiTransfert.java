@@ -94,6 +94,12 @@ public class EssaiTransfert {
         String page = new String(h.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         verifier(h.getResponseCode() == 200 && page.contains("multipart/form-data"), "page de partage servie avec le formulaire de dépôt");
 
+        verifier(web.connectes() == 1, "l'ordinateur qui a la page ouverte est compté");
+        Files.write(new File(partage, "ajoute \"plus tard\".txt").toPath(), "z".getBytes()); Files.write(new File(partage, ".cache.txt.partiel").toPath(), "z".getBytes());
+        h = (HttpURLConnection) new URL(racine + "/liste.json").openConnection();
+        String lj = new String(h.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        verifier(lj.contains("ajoute \\\"plus tard\\\".txt") && !lj.contains("partiel"), "liste.json : fichier ajouté après coup visible, copie en cours cachée");
+
         byte[] quatre = hasard(4 * 1024 * 1024, 2);
         long t0 = System.currentTimeMillis();
         int code = deposer(racine, new String[]{"photo chantier é.jpg", "../../sortie.txt"}, new byte[][]{quatre, "x".getBytes()});
