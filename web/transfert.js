@@ -215,7 +215,9 @@ function wifiCanaux(){
     + `<text x="${x0-8}" y="${y+28}" class="wfc">2,412 GHz</text><text x="${x1+8}" y="${y+28}" text-anchor="end" class="wfc">2,472 GHz</text></svg>`;
 }
 const tbl=(cols,rows)=>'<div class="tbl nettbl"><table><thead><tr>'+cols.map(function(c){ return '<th>'+esc(c)+'</th>'; }).join('')+
-  '</tr></thead><tbody>'+rows.map(function(r){ return '<tr>'+r.map(function(v){ return '<td>'+v+'</td>'; }).join('')+'</tr>'; }).join('')+'</tbody></table></div>';
+  // Les tableaux larges se replient en fiches sur téléphone : chaque cellule garde son intitulé (data-l).
+  '</tr></thead><tbody>'+rows.map(function(r){ return '<tr>'+r.map(function(v,i){
+    return '<td data-l="'+esc(cols[i]||'')+'">'+v+'</td>'; }).join('')+'</tr>'; }).join('')+'</tbody></table></div>';
 const defs=l=>'<div class="tbl ctt"><table><tbody>'+l.map(function(r){ return '<tr><td>'+esc(r[0])+'</td><td>'+r[1]+'</td></tr>'; }).join('')+'</tbody></table></div>';
 
 function netDoc(sec,hote){

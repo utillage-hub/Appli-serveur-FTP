@@ -1,5 +1,11 @@
 # Historique
 
+## 0.4.1 — 25/12/2026
+Corrections d'affichage reprises de la Caisse à Outils (v1.26), pour qu'elles vivent dans le dépôt de référence.
+- Sur téléphone, les tableaux larges de la base informatique se replient en fiches : chaque cellule garde son
+  intitulé (`data-l`), plus rien ne déborde.
+- Adresses, dossier partagé et messages longs passent à la ligne au lieu de sortir de l'écran.
+
 ## 0.4.0 — 05/12/2026
 
 Sauvegarde chiffrée sur un NAS du réseau local (partage Windows SMB 2/3), facultative.
