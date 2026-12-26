@@ -101,7 +101,7 @@ public class PontTransfert {
     @JavascriptInterface public String ftpMotDePasse() { java.security.SecureRandom h = new java.security.SecureRandom(); String A = "abcdefghjkmnpqrstuvwxyz23456789"; StringBuilder b = new StringBuilder(); for (int i = 0; i < 10; i++) b.append(A.charAt(h.nextInt(A.length()))); return b.toString(); }
     /** ouvrir, fermer, ou reglage (le point d'accès d'Android, avec Internet). */
     @JavascriptInterface public void ftpWifi(String quoi) {
-        if ("ouvrir".equals(quoi)) WifiDirect.ouvrir(activite); else if ("fermer".equals(quoi)) WifiDirect.arreter(); else if ("reglage".equals(quoi)) WifiDirect.reglagePointAcces(activite);
+        if ("ouvrir".equals(quoi)) WifiDirect.ouvrir(activite); else if ("fermer".equals(quoi)) WifiDirect.arreter(); else if ("reglage".equals(quoi)) WifiDirect.reglagePointAcces(activite); else if ("apAutoriser".equals(quoi)) PointAcces.demanderAutorisation(activite); else if ("apOuvrir".equals(quoi)) PointAcces.ouvrir(activite);
     }
 
     @JavascriptInterface public void ftpArreter() { ServiceFtp.fermer(activite.getApplicationContext()); }
@@ -114,10 +114,12 @@ public class PontTransfert {
             ServeurWeb w = ServiceFtp.web();
             o.put("actif", ServiceFtp.actif());
             o.put("port", s != null ? s.port() : 0);
-            o.put("version", "0.7.0");
+            o.put("version", "0.8.0");
             o.put("fermeDans", ServiceFtp.fermeDans());
             o.put("securite", WifiDirect.securiteReseau(activite));
             JSONObject wi = new JSONObject(); wi.put("possible", WifiDirect.possible(activite)); wi.put("etat", WifiDirect.etat()); wi.put("nom", WifiDirect.nom()); wi.put("motDePasse", WifiDirect.motDePasse()); wi.put("clients", WifiDirect.clients()); wi.put("raison", WifiDirect.raison()); o.put("wifi", wi);
+            JSONObject pa = new JSONObject(); pa.put("possible", PointAcces.possible()); pa.put("autorise", PointAcces.autorise(activite)); pa.put("etat", PointAcces.etat(activite)); pa.put("raison", PointAcces.raison()); o.put("ap", pa);
+            o.put("rejoindre", Rejoindre.possible());
             Acces ac = ServiceFtp.acces();
             if (ac != null && ServiceFtp.actif()) {
                 JSONObject q = new JSONObject(); q.put("renforce", ac.renforce()); q.put("code", ac.code()); q.put("secret", ac.secret()); JSONArray l = new JSONArray(); long t = System.currentTimeMillis();
@@ -275,6 +277,21 @@ public class PontTransfert {
     /** Oublie une ligne de l'historique (son id), ou tout ce qui est terminé (texte vide). Les fichiers restent. */
     @JavascriptInterface public void ftpOublier(String id) { Historique.oublier(id == null || id.isEmpty() ? null : id); }
 
+    // ---------- aller chez l'autre, et voir avant d'ouvrir (0.8.0) ----------
+
+    /** {ssid, motDePasse, url} : se relie au Wi-Fi de l'autre pour cette application seulement, puis ouvre sa page. */
+    @JavascriptInterface public void ftpRejoindre(String json) {
+        try { JSONObject o = new JSONObject(json); Rejoindre.aller(activite, dossier, o.optString("ssid", ""), o.optString("motDePasse", ""), o.optString("url", ""), new Rejoindre.Suivi() { public void dit(String etat, String texte) { rappel("__ftRejoint", "{\"etat\":" + JSONObject.quote(etat) + ",\"texte\":" + JSONObject.quote(texte) + "}"); } }); } catch (Exception ignore) { }
+    }
+
+    /** {nom, page, max, jeton} : aperçu d'un fichier du dossier. Réponse par window.__ftpApercu({jeton, genre, pages, texte, image}). */
+    @JavascriptInterface public void ftpApercu(final String json) {
+        new Thread(new Runnable() { public void run() { try {
+            JSONObject o = new JSONObject(json); File f = fichier(o.getString("nom")); if (f == null) return; int page = o.optInt("page", 0), max = o.optInt("max", 1200);
+            JSONObject r = max <= 240 ? new JSONObject() : new JSONObject(Json.ecrire(ApercuAndroid.UN.fiche(f))); r.put("jeton", o.optString("jeton")); byte[] i = ApercuAndroid.UN.image(f, page, max); if (i != null) r.put("image", android.util.Base64.encodeToString(i, android.util.Base64.NO_WRAP)); rappel("__ftpApercu", r.toString());
+        } catch (Exception ignore) { } } }, "transfert-apercu").start();
+    }
+
     // ---------- fichiers du dossier partagé ----------
 
     private File fichier(String nom) {
@@ -297,6 +314,7 @@ public class PontTransfert {
 
     /** À appeler depuis onActivityResult de l'hôte. Vrai si la réponse était pour nous. */
     public boolean resultat(int code, int resultat, Intent data) {
+        if (code == Rejoindre.CODE) return Rejoindre.fichiersChoisis(resultat, data);
         if (code != CODE_AJOUT) return false;
         if (resultat != Activity.RESULT_OK || data == null) { rappel("__ftpAjout", "0"); return true; }
         final List<Uri> uris = new ArrayList<Uri>();

@@ -24,6 +24,9 @@ java/fr/utillage/transfert/
   ServeurWeb.java          serveur HTTP minimal : la page de partage, dépôt par morceaux, téléchargement
   Acces.java               qui a le droit d'entrer : code, code QR, signatures, chiffres à comparer, bannis (0.6.0)
   Boite.java               chiffrement des échanges (XSalsa20-Poly1305), sans dépendance (0.6.0)
+  Apercu.java, ApercuAndroid.java   voir un fichier avant de le télécharger (0.8.0)
+  PointAcces.java          allumer le point d'accès, si le téléphone l'accepte (0.8.0)
+  Rejoindre.java           aller chez un autre téléphone : son Wi-Fi et sa page, d'un seul code (0.8.0)
   Historique.java          ce qui a été reçu et envoyé, et ce qui passe en ce moment (0.7.0)
   Reseau.java              le partage ne répond qu'au réseau local (0.6.0)
   WifiDirect.java          le téléphone crée son propre Wi-Fi (0.6.0)

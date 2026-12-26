@@ -1,5 +1,22 @@
 # Historique
 
+## 0.8.0 — 26/12/2026
+Demandé après les premiers essais sur téléphone.
+- **Voir avant de télécharger** : vignettes dans la liste, puis photo, pages d'un PDF, image d'une vidéo ou début d'un texte en plein
+  écran. C'est le téléphone qui dessine (`Apercu`, `ApercuAndroid`) : l'autre appareil ne reçoit qu'une image réduite, chiffrée en
+  protection renforcée. Même aperçu dans l'application.
+- **Rejoindre un autre téléphone** (`Rejoindre`, Android 10+) : un seul code relie l'application au Wi-Fi de l'autre et ouvre sa page.
+  Le reste du téléphone garde son Internet. Avant Android 10, le nom et le mot de passe s'affichent pour le faire à la main.
+- **Point d'accès allumé depuis l'application** (`PointAcces`), avec l'autorisation « Modifier les paramètres système ». Passe par des
+  fonctions non officielles d'Android : possible sur Android 7 et avant, et 11 à 15 selon la marque ; retiré à partir d'Android 16. Sinon
+  l'écran mène au réglage et continue dès que le point d'accès est allumé.
+- Le code Wi-Fi contient aussi l'adresse de la page (champ `U:`, à nous) : un appareil photo ordinaire devrait l'ignorer.
+- **Manifeste à compléter** : `CHANGE_NETWORK_STATE`, `WRITE_SETTINGS`, `android:usesCleartextTraffic="true"`. Sans eux, le reste marche
+  et la vérification dit ce qui manque.
+- La rubrique radio (LoRa, Meshtastic) sort du module : elle vit dans la Caisse.
+
+Pas encore essayé sur de vrais téléphones : point d'accès, Rejoindre, dessin des PDF et des vidéos.
+
 ## 0.7.0 — 26/12/2026
 - **Trois onglets** : Partager, **Transferts**, Réglages. Ce qui passe n'est plus mélangé à ce qui se règle.
 - **Transferts** : en cours avec leur avancement, reçus et envoyés, par jour, avec l'appareil d'en face et l'heure. Un toucher

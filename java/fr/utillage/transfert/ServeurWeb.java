@@ -59,6 +59,9 @@ public class ServeurWeb {
         hasard.nextBytes(sel);
     }
 
+    private Apercu apercu;
+    /** Qui sait dessiner les aperçus ; sans lui, seuls les textes se voient avant de télécharger. */
+    public ServeurWeb apercu(Apercu a) { apercu = a; return this; }
     public Acces acces() { return acces; }
     public boolean ecriture() { return ecriture; }
     public boolean tourne() { return tourne; }
@@ -159,6 +162,7 @@ public class ServeurWeb {
         if (get && c.equals("/liste") && !Acces.OK.equals(a.etat)) { json(out, "{\"etat\":\"" + a.etat + "\"}"); return; }
         if (!Acces.OK.equals(a.etat)) { texte(out, "403 Forbidden", "En attente de l'accord du téléphone."); return; }
         if (get && c.equals("/liste")) repondre(out, a, liste());
+        else if (get && c.startsWith("/v/")) voir(c.substring(3).split("/"), a, out);
         else if (get && c.startsWith("/c/")) chiffre(c.substring(3), a, out);
         else if (post && c.equals("/depot")) ouvrirDepot(clair(corps(in, d.taille, 65536), a), a, out);
         else if (post && c.startsWith("/depot/")) suite(c.substring(7).split("/"), d.taille, in, a, out);
@@ -174,6 +178,20 @@ public class ServeurWeb {
         else if (Acces.BLOQUE.equals(e)) note("Trop d'essais depuis " + ip + " : bloqué 10 minutes.");
         json(out, "{\"etat\":\"" + e + "\",\"renforce\":" + acces.renforce() + "}");
     }
+
+    // ---------- voir avant de télécharger ----------
+
+    /** ref : de quoi il s'agit ; ref/page/taille : une image. Ne compte pas comme un fichier envoyé. */
+    private void voir(String[] p, Acces.Appareil a, OutputStream out) throws Exception {
+        File f = parRef(p[0]); if (f == null) { texte(out, "404 Not Found", "Fichier introuvable."); return; }
+        Apercu x = apercu == null ? SANS_DESSIN : apercu; activite = System.currentTimeMillis();
+        if (p.length < 3) { repondre(out, a, Json.ecrire(x.fiche(f))); return; }
+        int page, max; try { page = Integer.parseInt(p[1]); max = Integer.parseInt(p[2]); } catch (NumberFormatException e) { texte(out, "400 Bad Request", "Demande illisible."); return; }
+        byte[] i = x.image(f, page, max); if (i == null) { texte(out, "404 Not Found", "Pas d'aperçu."); return; }
+        if (acces.renforce()) { byte[] n = new byte[24]; hasard.nextBytes(n); i = Boite.fermer(i, n, a.boite); }
+        entete(out, "200 OK", acces.renforce() ? "application/octet-stream" : "image/jpeg", i.length, null); out.write(i);
+    }
+    private static final Apercu SANS_DESSIN = new Apercu() { protected byte[] dessiner(File f, String g, int p, int m) { return null; } protected int pages(File f) { return 0; } };
 
     // ---------- télécharger ----------
 
@@ -280,7 +298,7 @@ public class ServeurWeb {
         StringBuilder b = new StringBuilder("HTTP/1.1 ").append(etat).append("\r\nContent-Type: ").append(type).append("\r\nContent-Length: ").append(taille).append("\r\n");
         if (disposition != null) b.append("Content-Disposition: ").append(disposition).append("\r\n");
         // la page n'appelle que le téléphone, ne s'affiche dans aucun autre site et ne laisse pas de trace
-        b.append("Content-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'\r\n")
+        b.append("Content-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'\r\n")
          .append("X-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\nCross-Origin-Resource-Policy: same-origin\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n");
         o.write(b.toString().getBytes(UTF8));
     }
@@ -324,7 +342,7 @@ public class ServeurWeb {
 
     private String liste() {
         List<Object> l = new ArrayList<Object>();
-        for (File f : fichiers()) { Map<String, Object> m = new LinkedHashMap<String, Object>(); m.put("r", ref(f)); m.put("nom", f.getName()); m.put("taille", f.length()); m.put("date", f.lastModified()); l.add(m); }
+        for (File f : fichiers()) { Map<String, Object> m = new LinkedHashMap<String, Object>(); m.put("r", ref(f)); m.put("nom", f.getName()); m.put("taille", f.length()); m.put("date", f.lastModified()); String g = Apercu.genre(f.getName()); m.put("g", apercu != null || g.equals(Apercu.TEXTE) ? g : Apercu.AUCUN); l.add(m); }
         Map<String, Object> o = new LinkedHashMap<String, Object>(); o.put("etat", "ok"); o.put("ecriture", ecriture); o.put("fichiers", l); return Json.ecrire(o);
     }
 
@@ -333,6 +351,7 @@ public class ServeurWeb {
         final ServeurWeb s = new ServeurWeb(new File(args.length > 0 ? args[0] : "."), args.length > 1 ? Integer.parseInt(args[1]) : 8080, true, new ServeurFtp.Journal() { public void ligne(String t) { System.out.println("[web] " + t); } }, new Acces(args.length > 2, false));
         s.demarrer(); System.out.println("PRET " + s.port() + " " + s.acces.secret() + " " + s.acces.code());
         java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(System.in)); String l;     // commandes des essais
+        try { s.apercu((Apercu) Class.forName("ApercuEssai").getConstructor().newInstance()); } catch (Exception sansDessin) { /* essai sans aperçu */ }
         while ((l = r.readLine()) != null) {
             String[] p = l.split(" ");
             if (p[0].equals("liste")) { StringBuilder b = new StringBuilder("APPAREILS"); for (Acces.Appareil a : s.acces.appareils()) b.append(' ').append(a.id).append(',').append(a.etat).append(',').append(a.chiffres); System.out.println(b); }

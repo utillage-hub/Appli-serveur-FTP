@@ -12,6 +12,10 @@
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <!-- Wi-Fi direct : créer un réseau. Android 13+ : appareils à proximité ; avant : la position, qu'Android exige pour ça -->
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <!-- Rejoindre le Wi-Fi d'un autre téléphone, pour l'appli seule (Android 10+) -->
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
+    <!-- Allumer le point d'accès : demandée une fois, seulement si on choisit de donner aussi Internet -->
+    <uses-permission android:name="android.permission.WRITE_SETTINGS" xmlns:tools="http://schemas.android.com/tools" tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" android:usesPermissionFlags="neverForLocation" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="32" />
@@ -19,6 +23,7 @@
     <uses-feature android:name="android.hardware.wifi.direct" android:required="false" />
 
     <application
+        android:usesCleartextTraffic="true"
         android:label="Transfert (test)"
         android:icon="@drawable/ic_lanceur"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"

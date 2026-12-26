@@ -130,7 +130,7 @@ public class ServiceFtp extends Service {
         if (!manque.isEmpty()) noter("Attention : " + manque.get(0));
         File[] restes = racine.listFiles(); if (restes != null) for (File f : restes) if (f.getName().startsWith(".") && f.getName().endsWith(".partiel")) f.delete();   // copies coupées une fois précédente
         ServeurFtp.Journal j = new ServeurFtp.Journal() { public void ligne(String t) { noter(t); } };
-        ServeurWeb w = new ServeurWeb(racine, x.port + 1, x.ecriture, j, new Acces(x.renforce, x.accord));
+        ServeurWeb w = new ServeurWeb(racine, x.port + 1, x.ecriture, j, new Acces(x.renforce, x.accord)).apercu(ApercuAndroid.UN);
         w.demarrer();                       // échoue ici si le port est déjà pris : rien n'est démarré
         web = w; dossier = racine;
         // le FTP n'est ouvert que si on l'a demandé, et jamais sans mot de passe
@@ -175,7 +175,7 @@ public class ServiceFtp extends Service {
     }
 
     public static void fermer(Context c) {
-        fermerServeurs(); WifiDirect.arreter();
+        fermerServeurs(); WifiDirect.arreter(); PointAcces.arreter(c);
         try { c.stopService(new Intent(c, ServiceFtp.class)); } catch (Exception ignore) { }
     }
 
@@ -192,7 +192,7 @@ public class ServiceFtp extends Service {
                 while (ips.hasMoreElements()) {
                     InetAddress a = ips.nextElement();
                     if (!(a instanceof Inet4Address) || a.isLoopbackAddress() || a.isLinkLocalAddress()) continue;
-                    if (nom.startsWith("p2p") && WifiDirect.ouvert()) direct.add(a.getHostAddress());     // notre propre réseau d'abord
+                    if (nom.startsWith("p2p") && WifiDirect.ouvert() || nom.matches("(ap|softap|swlan|wigig|wlan[1-9]).*")) direct.add(a.getHostAddress());     // le réseau que ce téléphone crée d'abord
                     else if (nom.startsWith("wlan") || nom.startsWith("ap") || nom.startsWith("swlan")) wifi.add(a.getHostAddress());
                     else autres.add(a.getHostAddress());
                 }
@@ -220,6 +220,8 @@ public class ServiceFtp extends Service {
             exige(m, dec, "android.permission.FOREGROUND_SERVICE", 28, "Android refuse de démarrer le service");
             exige(m, dec, "android.permission.FOREGROUND_SERVICE_DATA_SYNC", 34, "Android 14+ arrête le service dès son démarrage");
             exige(m, dec, "android.permission.POST_NOTIFICATIONS", 33, "la notification du partage reste invisible");
+            exige(m, dec, "android.permission.CHANGE_NETWORK_STATE", 29, "impossible de rejoindre le Wi-Fi d'un autre téléphone");
+            exige(m, dec, "android.permission.WRITE_SETTINGS", 1, "l'appli ne peut pas allumer le point d'accès elle-même");
             if (lsActif) exige(m, dec, "android.permission.CHANGE_WIFI_MULTICAST_STATE", 1, "les appareils LocalSend ne trouvent pas ce téléphone tout seuls");
             if (Build.VERSION.SDK_INT >= 33 && dec.contains("android.permission.POST_NOTIFICATIONS")
                     && c.checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
@@ -303,7 +305,7 @@ public class ServiceFtp extends Service {
     public int onStartCommand(Intent intent, int drapeaux, int id) {
         if (intent != null && ARRETER.equals(intent.getAction())) {   // « Arrêter le partage » depuis la barre de notification
             noter("Partage arrêté depuis la notification.");
-            fermerServeurs(); WifiDirect.arreter();
+            fermerServeurs(); WifiDirect.arreter(); PointAcces.arreter(this);
             stopForeground(true);
             stopSelf();
             return START_NOT_STICKY;
