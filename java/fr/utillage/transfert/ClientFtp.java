@@ -212,7 +212,8 @@ public class ClientFtp {
     }
 
     /** Dépose un fichier sous le nom donné. Renvoie le nombre d'octets envoyés. */
-    public long envoyerFichier(File local, String nomDistant) throws IOException {
+    public long envoyerFichier(File local, String nomDistant) throws IOException { return envoyerFichier(local, nomDistant, null); }
+    public long envoyerFichier(File local, String nomDistant, Historique.Ligne suivi) throws IOException {
         Socket d = passif();
         String r = envoyer("STOR " + nomDistant);
         if (code(r) / 100 != 1) { try { d.close(); } catch (Exception ignore) { } throw new IOException(r.split("\n")[0]); }
@@ -223,7 +224,7 @@ public class ClientFtp {
             OutputStream o = new BufferedOutputStream(d.getOutputStream(), 32768);
             byte[] buf = new byte[32768];
             int n;
-            while ((n = i.read(buf)) > 0) { o.write(buf, 0, n); total += n; }
+            while ((n = i.read(buf)) > 0) { o.write(buf, 0, n); total += n; if (suivi != null) suivi.avance(n); }
             o.flush();
         } finally {
             if (i != null) try { i.close(); } catch (Exception ignore) { }

@@ -24,6 +24,7 @@ java/fr/utillage/transfert/
   ServeurWeb.java          serveur HTTP minimal : la page de partage, dépôt par morceaux, téléchargement
   Acces.java               qui a le droit d'entrer : code, code QR, signatures, chiffres à comparer, bannis (0.6.0)
   Boite.java               chiffrement des échanges (XSalsa20-Poly1305), sans dépendance (0.6.0)
+  Historique.java          ce qui a été reçu et envoyé, et ce qui passe en ce moment (0.7.0)
   Reseau.java              le partage ne répond qu'au réseau local (0.6.0)
   WifiDirect.java          le téléphone crée son propre Wi-Fi (0.6.0)
   PagePartage.java         la page servie, fabriquée par outils/construire.py : ne pas modifier à la main

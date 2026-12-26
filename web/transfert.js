@@ -327,63 +327,66 @@ function ftCard(){
   const c=ftReglages(), k=ftClient();
   const champ=(id,lib,val,type,ph)=>'<label class="ccf" for="'+id+'"><span class="ccl">'+esc(lib)+'</span>'+
     '<input id="'+id+'" type="'+(type||'text')+'" autocomplete="off" autocapitalize="none" spellcheck="false" value="'+esc(val==null?'':String(val))+'"'+(ph?' placeholder="'+esc(ph)+'"':'')+'></label>';
-  return '<section class="card" id="ftCard"><h2>Transfert de fichiers</h2>'+
-  '<div class="ftdem" id="ftDem" hidden></div>'+
-  (window.FT_DEMO?'<p class="ccwarn">Démonstration : les appareils sont inventés et rien n\'est partagé. Dans l\'application installée, tout est réel.</p>':'')+
-  (dispo?'':'<p class="ccwarn">Cet écran a besoin de l\'application Android : seule elle peut ouvrir un partage sur le réseau. Dans le navigateur, les réglages se préparent mais le partage ne démarre pas.</p>')+
-  // Fermé : un seul bouton. Ouvert : une ligne d'état, le code à la demande, et la place aux fichiers.
-  '<div class="ftapps" id="ftAtt" role="alert"></div><div class="ftetat" id="ftEtat"></div>'+
-  '<div class="ftchoix" id="ftChoix"></div>'+
-  '<button class="ftgo" id="ftGo" type="button" data-a="ouvrirPartage">Ouvrir le partage</button>'+
-  '<div class="ftapps" id="ftApps"></div><div class="ftdiag" id="ftDiag"></div>'+
-  '<div class="ftfich" id="ftFich"><button class="ftgo" type="button" data-a="ajouter"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Ajouter des fichiers</button>'+
-  '<div class="ftliste" id="ftListe"></div><p class="note" id="ftDossier"></p></div>'+
+  const detail=(t,x,id)=>'<details class="sec ftsec"'+(id?' id="'+id+'"':'')+'><summary>'+t+'</summary><div class="secb">'+x+'</div></details>';
+  const pan=(k,t,x)=>'<section class="card ftpan" id="ftPan-'+k+'" role="tabpanel" aria-labelledby="ftOng-'+k+'" hidden><h2'+(k==='reg'?'':' class="ftinv"')+'>'+t+'</h2>'+x+'</section>';
+  // Trois endroits, trois questions : avec qui je partage, ce qui est passé, comment c'est réglé.
+  return '<div class="ftecran" id="ftCard">'+
+  '<div class="subnav ftong" role="tablist" aria-label="Transfert de fichiers">'+[['part','Partager'],['tr','Transferts'],['reg','Réglages']].map(x=>'<button type="button" role="tab" id="ftOng-'+x[0]+'" data-fto="'+x[0]+'" aria-selected="false" aria-controls="ftPan-'+x[0]+'">'+x[1]+'</button>').join('')+'</div>'+
+  // une demande d'accord se voit quel que soit l'onglet
+  '<div class="ftdem" id="ftDem" hidden></div><div class="ftapps" id="ftAtt" role="alert"></div>'+
+
+  pan('part','Partager des fichiers',
+    (window.FT_DEMO?'<p class="note">Démonstration : appareils et fichiers inventés, rien n\'est partagé.</p>':'')+
+    (dispo?'':'<p class="ccwarn">Cet écran a besoin de l\'application Android : seule elle peut ouvrir un partage sur le réseau. Dans le navigateur, les réglages se préparent mais le partage ne démarre pas.</p>')+
+    '<div class="ftvif" id="ftVif" aria-live="polite"></div>'+
+    '<div class="ftetat" id="ftEtat"></div><div class="ftchoix" id="ftChoix"></div>'+
+    '<button class="ftgo" id="ftGo" type="button" data-a="ouvrirPartage">Ouvrir le partage</button>'+
+    '<div class="ftapps" id="ftApps"></div>'+
+    '<div class="ftfich" id="ftFich"><button class="ftgo" type="button" data-a="ajouter"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Ajouter des fichiers</button>'+
+    '<div><h3 class="fth3">Ce que les autres peuvent prendre</h3><div class="ftliste" id="ftListe"></div></div></div>'+
     '<div class="ftls" id="ftLs" hidden>'+
       '<div class="fthead"><h3>Appareils LocalSend à proximité</h3><button class="btn" type="button" data-a="lsChercher">Rechercher</button></div>'+
-      '<p class="note" id="ftLsQui"></p>'+
-      '<div class="ftliste" id="ftLsListe"></div>'+
-      '<p class="ftmsg" id="ftLsMsg"></p>'+
-      '<details class="sec ftsec"><summary>Appareil introuvable ou protégé par un code</summary><div class="secb">'+
+      '<p class="note" id="ftLsQui"></p><div class="ftliste" id="ftLsListe"></div><p class="ftmsg" id="ftLsMsg"></p>'+
+      detail('Appareil introuvable ou protégé par un code',
         '<div class="ccin">'+champ('ftLsIp','Adresse de l\'appareil','','text','192.168.1.30')+champ('ftLsPinD','PIN de l\'appareil (si demandé)','','text')+'</div>'+
         '<div class="ftacts"><button class="btn" type="button" data-a="lsAjouter">Ajouter cet appareil</button></div>'+
-        '<p class="note">L\'adresse s\'affiche dans LocalSend sur l\'autre appareil (Réception, en touchant le nom). Le PIN n\'est utile que si l\'autre appareil en a mis un.</p>'+
-      '</div></details>'+
+        '<p class="note">L\'adresse s\'affiche dans LocalSend sur l\'autre appareil (Réception, en touchant le nom). Le PIN n\'est utile que si l\'autre appareil en a mis un.</p>')+
     '</div>'+
-    '<details class="sec ftsec"><summary>Comment ça marche</summary><div class="secb" id="ftAide"></div></details>'+
-    '<details class="sec ftsec" id="ftReg"><summary>Réglages du partage</summary><div class="secb">'+
-      '<label class="ftcase"><input type="checkbox" id="ftEcr"'+(c.ecriture?' checked':'')+'> <span>Autoriser le dépôt de fichiers (sinon le partage est en lecture seule)</span></label>'+
-      '<label class="ftcase"><input type="checkbox" id="ftAcc"'+(c.accord?' checked':'')+'> <span>Demander mon accord pour chaque nouvel appareil (toujours, avec la protection renforcée)</span></label>'+
-      '<label class="ccf" for="ftMin"><span class="ccl">Fermer tout seul, sans échange, après</span><select id="ftMin">'+[[5,'5 minutes'],[15,'15 minutes'],[60,'1 heure'],[0,'Jamais']].map(x=>'<option value="'+x[0]+'"'+(c.minutes===x[0]?' selected':'')+'>'+x[1]+'</option>').join('')+'</select></label>'+
-      '<p class="mh">Logiciels FTP</p>'+
-      '<label class="ftcase"><input type="checkbox" id="ftFtp"'+(c.ftp?' checked':'')+'> <span>Ouvrir aussi un serveur FTP (FileZilla, WinSCP, Explorateur Windows)</span></label>'+
-      '<div id="ftFtpZ"'+(c.ftp?'':' hidden')+'><div class="ccin">'+champ('ftPort','Port',c.port)+champ('ftUser','Identifiant',c.utilisateur)+champ('ftPass','Mot de passe (6 caractères au moins)',c.motDePasse)+'</div>'+
-      '<label class="ftcase"><input type="checkbox" id="ftTls"'+(c.tls?' checked':'')+'> <span>Refuser les logiciels qui ne chiffrent pas</span></label>'+
-      '<p class="note">Le FTP ordinaire fait passer le mot de passe et les fichiers en clair. FileZilla et WinSCP savent chiffrer (« FTP explicite sur TLS ») ; l\'Explorateur Windows, non. Le partage par navigateur est plus sûr.</p></div>'+
-      '<p class="mh">LocalSend</p>'+
-      '<label class="ftcase"><input type="checkbox" id="ftLsOn"'+(c.localsend?' checked':'')+'> <span>Compatible LocalSend : les appareils qui ont l\'appli LocalSend voient ce téléphone</span></label>'+
-      '<div class="ccin">'+champ('ftLsNom','Nom sur le réseau',c.alias,'text','Nom du téléphone')+champ('ftLsPin','Code PIN (facultatif)',c.pin,'text')+'</div>'+
-      '<label class="ftcase"><input type="checkbox" id="ftLsAuto"'+(c.accordAuto?' checked':'')+'> <span>Accepter les envois LocalSend sans demander (seulement avec un code PIN)</span></label>'+
-      '<p class="note">Ces réglages s\'appliquent à la prochaine ouverture du partage. Avec un PIN, l\'appareil d\'en face doit le saisir avant d\'envoyer.</p>'+
-    '</div></details>'+
+    '<details class="sec ftsec" id="ftVers"><summary>Envoyer vers un NAS ou un serveur FTP</summary><div class="secb ftvue" data-md="env">'+
+      '<p class="hint" style="margin:0">Seulement si un serveur FTP tourne déjà en face. Coche les fichiers à envoyer dans la liste.</p>'+
+      '<div class="ccin">'+champ('ftcHote','Adresse du serveur',k.hote,'text','192.168.1.20')+champ('ftcPort','Port',k.port)+'</div>'+
+      '<div class="ccin">'+champ('ftcUser','Identifiant',k.utilisateur)+champ('ftcPass','Mot de passe',k.motDePasse,'password')+champ('ftcDir','Dossier distant',k.chemin,'text','/')+'</div>'+
+      '<div class="ftacts"><button class="btn" type="button" data-a="tester">Tester la connexion</button>'+
+        '<button class="btn solid" type="button" data-a="envoyer">Envoyer les fichiers cochés</button></div>'+
+      '<p class="ftmsg" id="ftcMsg"></p><div class="ftdist" id="ftcDist"></div>'+
+    '</div></details>')+
 
-  // ----- vers un serveur FTP existant -----
-  '<details class="sec ftsec" id="ftVers"><summary>Envoyer vers un NAS ou un serveur FTP</summary><div class="secb ftvue" data-md="env">'+
-    '<p class="hint" style="margin:0">Seulement si un serveur FTP tourne déjà en face. Coche les fichiers à envoyer dans la liste.</p>'+
-    '<div class="ccin">'+champ('ftcHote','Adresse du serveur',k.hote,'text','192.168.1.20')+champ('ftcPort','Port',k.port)+'</div>'+
-    '<div class="ccin">'+champ('ftcUser','Identifiant',k.utilisateur)+champ('ftcPass','Mot de passe',k.motDePasse,'password')+champ('ftcDir','Dossier distant',k.chemin,'text','/')+'</div>'+
-    '<div class="ftacts"><button class="btn" type="button" data-a="tester">Tester la connexion</button>'+
-      '<button class="btn solid" type="button" data-a="envoyer">Envoyer les fichiers cochés</button></div>'+
-    '<p class="ftmsg" id="ftcMsg"></p>'+
-    '<div class="ftdist" id="ftcDist"></div>'+
-  '</div></details>'+
-  '<details class="sec ftsec"><summary>Journal du partage</summary><div class="secb"><div class="ftlog" id="ftLog"></div></div></details>'+
-  '<details class="sec ftsec"><summary>Ça ne marche pas : vérifier point par point</summary><div class="secb">'+
-    '<button class="btn" type="button" data-a="diag">Lancer la vérification</button>'+
-    '<div class="ftcheck" id="ftCheck"></div>'+
-    '<p class="note">La vérification regarde ce que l\'application voit : le pont avec Android, l\'adresse Wi-Fi, le port, la page navigateur et le dossier. Dis-moi ce qui s\'affiche en rouge, c\'est là qu\'il faut chercher.</p>'+
-  '</div></details>'+
-  '</section>';
+  pan('tr','Transferts','<div id="ftTr"></div>')+
+
+  pan('reg','Réglages du partage','<div class="ftregl" id="ftReg"><div id="ftProt"></div>'+
+      '<label class="ftcase"><input type="checkbox" id="ftAcc"'+(c.accord?' checked':'')+'> <span>Demander mon accord pour chaque nouvel appareil</span></label>'+
+      '<label class="ftcase"><input type="checkbox" id="ftEcr"'+(c.ecriture?' checked':'')+'> <span>Laisser les autres déposer des fichiers ici</span></label>'+
+      '<label class="ccf" for="ftMin"><span class="ccl">Fermer tout seul, sans échange, après</span><select id="ftMin">'+[[5,'5 minutes'],[15,'15 minutes'],[60,'1 heure'],[0,'Jamais']].map(x=>'<option value="'+x[0]+'"'+(c.minutes===x[0]?' selected':'')+'>'+x[1]+'</option>').join('')+'</select></label>'+
+      '<p class="note">Pris en compte à la prochaine ouverture du partage.</p>'+
+      detail('LocalSend',
+        '<label class="ftcase"><input type="checkbox" id="ftLsOn"'+(c.localsend?' checked':'')+'> <span>Compatible LocalSend : les appareils qui ont l\'appli LocalSend voient ce téléphone</span></label>'+
+        '<div class="ccin">'+champ('ftLsNom','Nom sur le réseau',c.alias,'text','Nom du téléphone')+champ('ftLsPin','Code PIN (facultatif)',c.pin,'text')+'</div>'+
+        '<label class="ftcase"><input type="checkbox" id="ftLsAuto"'+(c.accordAuto?' checked':'')+'> <span>Accepter les envois LocalSend sans demander (seulement avec un code PIN)</span></label>'+
+        '<p class="note">Avec un PIN, l\'appareil d\'en face doit le saisir avant d\'envoyer.</p>')+
+      detail('Logiciels FTP',
+        '<label class="ftcase"><input type="checkbox" id="ftFtp"'+(c.ftp?' checked':'')+'> <span>Ouvrir aussi un serveur FTP (FileZilla, WinSCP, Explorateur Windows)</span></label>'+
+        '<div id="ftFtpZ"'+(c.ftp?'':' hidden')+'><div class="ccin">'+champ('ftPort','Port',c.port)+champ('ftUser','Identifiant',c.utilisateur)+champ('ftPass','Mot de passe (6 caractères au moins)',c.motDePasse)+'</div>'+
+        '<label class="ftcase"><input type="checkbox" id="ftTls"'+(c.tls?' checked':'')+'> <span>Refuser les logiciels qui ne chiffrent pas</span></label>'+
+        '<p class="note">Le FTP ordinaire fait passer le mot de passe et les fichiers en clair. FileZilla et WinSCP savent chiffrer (« FTP explicite sur TLS ») ; l\'Explorateur Windows, non. Le partage par navigateur est plus sûr.</p></div>')+
+    '</div><h3 class="fth3">Aide</h3>'+
+    detail('Comment ça marche','<div id="ftAide"></div>')+
+    detail('Ça ne marche pas : vérifier point par point','<button class="btn" type="button" data-a="diag">Lancer la vérification</button><div class="ftcheck" id="ftCheck"></div>'+
+      '<p class="note">La vérification regarde ce que l\'application voit : le pont avec Android, l\'adresse Wi-Fi, le port, la page navigateur et le dossier. Ce qui s\'affiche en rouge dit où chercher.</p>')+
+    detail('Journal technique','<div class="ftlog" id="ftLog"></div><p class="note" id="ftDossier"></p>'))+
+  '</div>';
 }
+
+let FT_ONG='';   // l'onglet où l'on était, tant que l'appli est ouverte
 
 function ftBind(view){
   const card=view.querySelector('#ftCard'); if(!card) return;
@@ -395,6 +398,7 @@ function ftBind(view){
         zLsQui=card.querySelector('#ftLsQui'), zLsMsg=card.querySelector('#ftLsMsg');
   const zFich=card.querySelector('#ftFich'), dVers=card.querySelector('#ftVers');
   const zChoix=card.querySelector('#ftChoix'), zApps=card.querySelector('#ftApps'), zAtt=card.querySelector('#ftAtt'); let etape='', bruit='';
+  const zTr=card.querySelector('#ftTr'), zVif=card.querySelector('#ftVif'), zProt=card.querySelector('#ftProt'); let filtre='', plie='';
   let demVue=null, etat=null, coches={}, qr=true, vu=false;
   // on ne touche à l'écran que si quelque chose a changé : rien ne saute sous le doigt
   const poser=(z,h)=>{ if(z.__h!==h&&!(z===zChoix&&z.contains(document.activeElement)&&document.activeElement.tagName==='INPUT'&&document.activeElement.type!=='checkbox')){ z.__h=h; z.innerHTML=h; } };
@@ -421,11 +425,47 @@ function ftBind(view){
 
   const IC=d=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+d+'</svg>';
   const IC_QR=IC('<path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2.500v2.500H14zM20 14v2.500M17 20h3v-1"/>'), IC_ENV=IC('<path d="M12 15V4M8 8l4-4 4 4M5 13v6h14v-6"/>'), IC_SUP=IC('<path d="M5 7h14M9.500 7V4.500h5V7M7 7l1 13h8l1-13"/>');
+  // ---------- onglets ----------
+  function onglet(k,geste){ FT_ONG=k; card.querySelectorAll('[data-fto]').forEach(b=>b.setAttribute('aria-selected',b.dataset.fto===k)); card.querySelectorAll('.ftpan').forEach(x=>{ x.hidden=x.id!=='ftPan-'+k; });
+    if(geste){ const b=card.querySelector('[data-fto="'+k+'"]'); b.scrollIntoView({inline:'nearest',block:'nearest'}); if(scrollY>0) scrollTo(0,0); } rafraichir(); }
+
+  // ---------- ce qui est passé, ce qui passe ----------
+  const IC_BAS=IC('<path d="M12 4v13M6.500 11.500 12 17l5.500-5.500M5 20.500h14"/>'), IC_HAUT=IC('<path d="M12 20V7M6.500 12.500 12 7l5.500 5.500M5 3.500h14"/>'), IC_STOP=IC('<path d="M12 7.500v5.500M12 16.500v.010M12 3.500 21.500 20h-19z"/>');
+  const jour=t=>{ const d=new Date(t), a=new Date(), n=Math.round((new Date(a.getFullYear(),a.getMonth(),a.getDate())-new Date(d.getFullYear(),d.getMonth(),d.getDate()))/864e5); return n<=0?'Aujourd\'hui':n===1?'Hier':d.toLocaleDateString('fr-FR',n<300?{weekday:'long',day:'numeric',month:'long'}:{day:'numeric',month:'long',year:'numeric'}).replace(/^./,x=>x.toUpperCase()); };
+  const heure=t=>{ const d=new Date(t); return d.getHours()+' h '+('0'+d.getMinutes()).slice(-2); }, plur=(n,m)=>n+' '+m+(n>1?'s':''), pour100=x=>x.taille>0?Math.min(100,Math.round(x.fait*100/x.taille)):0;
+  const vuLe=()=>+(store('ftVuLe')||0);
+  function poserTransferts(){
+    const T=etat&&etat.transferts||[], C=T.filter(x=>x.etat==='cours'), F=T.filter(x=>x.etat!=='cours'), ici=FT_ONG==='tr';
+    if(ici&&F.length&&F[0].quand>vuLe()) store('ftVuLe',String(F[0].quand));
+    const neufs=F.filter(x=>x.sens==='recu'&&x.etat==='fini'&&x.quand>vuLe()).length;
+    // le nombre de fichiers arrivés, sur l'onglet
+    const b=card.querySelector('[data-fto=tr]'), m=ici?0:C.length||neufs; if(+(b.dataset.nb||0)!==m){ b.dataset.nb=m; b.innerHTML='Transferts'+(m?'<b class="ftnb">'+m+'</b>':''); b.setAttribute('aria-label',m?'Transferts, '+(C.length?m+' en cours':plur(m,'nouveau').replace('nouveaus','nouveaux')):'Transferts'); if(b.parentNode.__caler) b.parentNode.__caler(); }
+    const x=C[0]; poser(zVif,x?'<button type="button" class="ftvl" data-a="voirTr"><span><b>'+esc(x.nom)+'</b><i>'+(x.sens==='recu'?'Arrive de ':'Part vers ')+esc(x.qui)+(C.length>1?' · et '+plur(C.length-1,'autre'):'')+'</i></span><em>'+(x.taille>0?pour100(x)+' %':octets(x.fait))+'</em>'+barre(x)+'</button>'
+      :neufs?'<button type="button" class="ftvl" data-a="voirTr"><span><b>'+plur(neufs,'fichier')+' '+(neufs>1?'reçus':'reçu')+'</b><i>'+esc(F.filter(y=>y.sens==='recu')[0].nom)+'</i></span><em>Voir</em></button>':'');
+    if(!ici) return;
+    if(!T.length){ poser(zTr,'<div class="ftvide">'+IC('<path d="M8 4v14M4 14l4 4 4-4M16 20V6M12 10l4-4 4 4"/>')+'<b>Rien pour l\'instant</b><p>Ce que tu reçois et ce que les autres prennent s\'affichera ici.</p><button type="button" class="ftgo" data-a="allerPart">'+(etat&&etat.actif?'Voir le partage':'Partager des fichiers')+'</button></div>'); return; }
+    const noms={}; (etat.fichiers||[]).forEach(f=>{ noms[f.nom]=1; });
+    let h=C.length?'<h3 class="fth3">En cours</h3><div class="fttl">'+C.map(x=>'<div class="ftt">'+rond(x)+'<span class="fttx"><b>'+esc(x.nom)+'</b><i>'+(x.sens==='recu'?'Arrive de ':'Part vers ')+esc(x.qui)+'</i><i>'+octets(x.fait)+(x.taille>0?' sur '+octets(x.taille):'')+'</i>'+barre(x)+'</span></div>').join('')+'</div>':'';
+    if(F.length){ const n=k=>F.filter(x=>x.sens===k).length, r=n('recu'), e=n('envoye'); if(filtre&&!n(filtre)) filtre='';
+      if(r&&e) h+='<div class="seg ftnet" role="group" aria-label="Afficher">'+[['','Tout'],['recu','Reçus '+r],['envoye','Envoyés '+e]].map(x=>'<button type="button" data-tf="'+x[0]+'" aria-pressed="'+(filtre===x[0])+'">'+x[1]+'</button>').join('')+'</div>';
+      let j=''; F.filter(x=>!filtre||x.sens===filtre).forEach(x=>{ const k=jour(x.quand); if(k!==j){ h+=(j?'</div>':'')+'<h3 class="fth3">'+k+'</h3><div class="fttl">'; j=k; }
+        const la=!!noms[x.nom], bon=x.etat==='fini', o=plie===x.id, N=esc(x.nom);
+        h+='<div class="fttz"><button type="button" class="ftt" data-tl="'+esc(x.id)+'" aria-expanded="'+o+'">'+rond(x)+'<span class="fttx"><b>'+N+'</b><i>'+(bon?(x.sens==='recu'?'Reçu de ':'Envoyé à '):(x.raison||'Interrompu')+(x.sens==='recu'?' · de ':' · vers '))+esc(x.qui)+'</i><i>'+octets(bon?x.taille:x.fait)+' · '+heure(x.quand)+'</i></span></button>'+
+          (o?'<div class="ftta">'+(bon&&la?'<button type="button" class="btn solid" data-f="ouvrir" data-n="'+N+'">Ouvrir</button><button type="button" class="btn" data-f="partager" data-n="'+N+'">Partager</button>':bon?'<p class="note">Ce fichier n\'est plus dans le partage.</p>':'')+'<button type="button" class="btn" data-a="oublier" data-id="'+esc(x.id)+'">Retirer de la liste</button></div>':'')+'</div>'; });
+      h+='</div><button type="button" class="ftefface" data-a="oublierTout">Effacer la liste</button>'; }
+    poser(zTr,h);
+  }
+  const barre=x=>x.taille>0?'<u class="ftjauge" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+pour100(x)+'"><u style="width:'+pour100(x)+'%"></u></u>':'';
+  const rond=x=>'<span class="ftr '+(x.etat==='echec'?'non':x.sens)+'">'+(x.etat==='echec'?IC_STOP:x.sens==='recu'?IC_BAS:IC_HAUT)+'</span>';
+  const prot=c=>'<button type="button" class="ftprot" data-a="renforce" role="switch" aria-checked="'+c.renforce+'"><span><b>Protection renforcée</b><small>Tout est chiffré, et tu compares 6 chiffres sur les deux écrans</small></span><i class="tgl'+(c.renforce?' on':'')+'"><i></i></i></button>';
+  const conseil=c=>c.reseau==='direct'&&!c.internet?['Ton propre Wi-Fi est déjà chiffré, avec un mot de passe neuf : la protection simple suffit.',0]:CONSEIL[etat&&etat.securite]||CONSEIL.inconnu;
+
   function rafraichir(){
     etat=dispo?ftpJson('ftpEtat'):null;
     const actif=!!(etat&&etat.actif);
     card.classList.toggle('ouvert',actif);
     bGo.hidden=actif; bGo.disabled=!dispo; zFich.hidden=!etat;
+    poserTransferts(); { const c=ftReglages(); poser(zProt,prot(c)+'<p class="note">'+esc(conseil(c)[0])+'</p>'); }
     if(!etat){ poser(zEtat,'<p class="ftoff">Le partage a besoin de l\'application Android.</p>'); poser(zAide,ftAnim()); return; }
     const ad=etat.adresses||[], c=ftReglages(), n=etat.connectes||0;
     poserChoix(actif,c); poserApps(actif);
@@ -466,7 +506,7 @@ function ftBind(view){
         :'<button type="button" class="ftfn" data-f="ouvrir" data-n="'+N+'">'+N+'<i>'+octets(x.taille)+'</i></button>'+
           '<button class="ftic" type="button" data-f="partager" data-n="'+N+'" aria-label="Partager '+N+'">'+IC_ENV+'</button>'+
           '<button class="ftic" type="button" data-f="suppr" data-n="'+N+'" aria-label="Supprimer '+N+'">'+IC_SUP+'</button>')+'</div>';
-    }).join(''):'<p class="hint" style="margin:0">Aucun fichier pour l\'instant.</p>');
+    }).join(''):'<p class="hint" style="margin:0">Rien pour l\'instant. Ajoute ce que tu veux donner.</p>');
     rendreLocalSend(actif);
     const j=etat.journal||[];
     poser(zLog,j.length?j.map(function(l){ return '<div class="ftlg">'+esc(l)+'</div>'; }).join(''):'<p class="hint" style="margin:0">Rien à signaler.</p>');
@@ -476,15 +516,15 @@ function ftBind(view){
   const CONSEIL={ouvert:['Ce Wi-Fi est ouvert à tous : active la protection renforcée.',1],faible:['Ce Wi-Fi est mal protégé (WEP) : active la protection renforcée.',1],entreprise:['Réseau d\'entreprise, partagé avec d\'autres : la protection renforcée est conseillée.',1],protege:['Ce Wi-Fi a un mot de passe. Chez toi, la protection simple suffit.',0],inconnu:['Chez quelqu\'un, à l\'hôtel ou au café : active-la. Chez toi, la protection simple suffit.',0]};
   function poserChoix(actif,c){
     if(actif){ poser(zChoix,''); return; }
-    const w=etat.wifi||{}, d=c.reseau==='direct', k=d&&!c.internet?['Ton propre Wi-Fi est déjà chiffré, avec un mot de passe neuf : la protection simple suffit.',0]:CONSEIL[etat.securite]||CONSEIL.inconnu;
+    const w=etat.wifi||{}, d=c.reseau==='direct', k=conseil(c);
     poser(zChoix,'<div class="seg ftnet" role="group" aria-label="Par quel réseau"><button type="button" data-net="wifi" aria-pressed="'+!d+'">Le Wi-Fi d\'ici</button><button type="button" data-net="direct" aria-pressed="'+d+'">Wi-Fi direct</button></div>'+
       '<p class="note">'+(d?'Ce téléphone crée son propre Wi-Fi : pas besoin de box, ni du même réseau.':'Les deux appareils sont sur le même Wi-Fi.')+'</p>'+
       (d?'<label class="ftcase"><input type="checkbox" data-int'+(c.internet?' checked':'')+'> <span>Laisser l\'autre appareil aller sur Internet</span></label>'+
         (c.internet?'<div class="ftwifi"><p><b>À ouvrir dans les réglages du téléphone</b>Android ne laisse pas une appli partager Internet elle-même. Allume le point d\'accès, puis recopie ici son nom et son mot de passe pour en faire un code QR. Tes données mobiles seront utilisées.</p><button type="button" class="btn" data-a="wifiReglage">Ouvrir le point d\'accès</button><div class="ccin"><label class="ccf" for="ftApN"><span class="ccl">Nom du Wi-Fi</span><input id="ftApN" autocomplete="off" autocapitalize="none" value="'+esc(c.apNom)+'"></label><label class="ccf" for="ftApM"><span class="ccl">Mot de passe</span><input id="ftApM" autocomplete="off" autocapitalize="none" value="'+esc(c.apMdp)+'"></label></div></div>'
           :'<p class="note">Sans Internet, seulement les fichiers. L\'autre appareil peut signaler « Pas d\'accès à Internet » : il suffit de rester connecté.</p>')
         +(w.possible===false&&!c.internet?'<p class="ccwarn">Ce téléphone ne sait pas créer de Wi-Fi direct. Coche la case pour passer par son point d\'accès.</p>':''):'')+
-      '<button type="button" class="ftprot" data-a="renforce" role="switch" aria-checked="'+c.renforce+'"><span><b>Protection renforcée</b><small>Tout est chiffré, et tu compares 6 chiffres sur les deux écrans</small></span><i class="tgl'+(c.renforce?' on':'')+'"><i></i></i></button>'+
-      '<p class="note'+(k[1]&&!c.renforce?' ftalerte':'')+'">'+(k[1]&&!c.renforce?'⚠ ':'')+esc(k[0])+'</p>');
+      // la protection se règle à part ; elle ne revient ici que si ce réseau le demande
+      (k[1]&&!c.renforce?'<p class="note ftalerte">⚠ '+esc(k[0])+'</p>'+prot(c):'<button type="button" class="ftligne" data-a="allerReg"><span>'+(c.renforce?'Protection renforcée':'Protection simple, par un code')+'</span><b>Changer</b></button>'));
   }
   // Qui est relié : accepter, déconnecter, bannir
   function poserApps(actif){
@@ -492,7 +532,7 @@ function ftBind(view){
     if(cle&&cle!==bruit){ haptic('long'); setTimeout(()=>zAtt.scrollIntoView({block:'center'}),30); } bruit=cle;
     poser(zAtt,att.map(x=>'<div class="ftdem"><p class="ftdemt"><b>'+esc(x.nom)+'</b> veut se relier</p>'+(A.renforce?'<div class="ftchif">'+esc(x.chiffres.replace(/(...)(...)/,'$1 $2'))+'</div><p class="note">Le même nombre s\'affiche en face ? S\'il est différent, refuse : un autre appareil essaie d\'entrer.</p>':'<p class="note">Adresse '+esc(x.ip)+'.</p>')+
       '<div class="ftacts"><button class="btn" type="button" data-ap="refuser" data-id="'+esc(x.id)+'">Refuser</button><button class="btn solid" type="button" data-ap="accepter" data-id="'+esc(x.id)+'">'+(A.renforce?'C\'est le même':'Accepter')+'</button></div></div>').join(''));
-    poser(zApps,(ok.length?'<div class="ftrel"><h3>Appareils reliés</h3>'+ok.map(x=>'<div class="ftf"><span class="ftfn">'+esc(x.nom)+'<i>'+esc(x.ip)+(x.la?'':' · page fermée')+'</i></span><button class="btn" type="button" data-ap="deconnecter" data-id="'+esc(x.id)+'">Déconnecter</button><button class="btn" type="button" data-ap="bannir" data-id="'+esc(x.id)+'">Bannir</button></div>').join('')+'</div>':''));
+    poser(zApps,(ok.length?'<div class="ftrel"><h3>Appareils reliés</h3>'+ok.map(x=>'<div class="fttz"><button type="button" class="ftt" data-tl="'+esc(x.id)+'" aria-expanded="'+(plie===x.id)+'"><span class="fttx"><b>'+esc(x.nom)+'</b><i>'+(x.la?'Relié':'Page fermée')+(plie===x.id?' · '+esc(x.ip):'')+'</i></span><span class="ftplus" aria-hidden="true">'+(plie===x.id?'−':'+')+'</span></button>'+(plie===x.id?'<div class="ftta plat"><button class="btn" type="button" data-ap="deconnecter" data-id="'+esc(x.id)+'">Déconnecter</button><button class="btn" type="button" data-ap="bannir" data-id="'+esc(x.id)+'">Bannir</button></div>':'')+'</div>').join('')+'</div>':''));
   }
 
   function rendreLocalSend(actif){
@@ -535,6 +575,9 @@ function ftBind(view){
       rafraichir(); return;
     }
     const nt=e.target.closest('[data-net]'); if(nt){ ftGarde({reseau:nt.dataset.net}); rafraichir(); return; }
+    const fo=e.target.closest('[data-fto]'); if(fo){ onglet(fo.dataset.fto,true); return; }
+    const tf=e.target.closest('[data-tf]'); if(tf){ filtre=tf.dataset.tf; rafraichir(); return; }
+    const tl=e.target.closest('[data-tl]'); if(tl){ plie=plie===tl.dataset.tl?'':tl.dataset.tl; haptic('key'); rafraichir(); return; }
     const et=e.target.closest('[data-et]'); if(et){ etape=et.dataset.et; rafraichir(); return; }
     const ap=e.target.closest('[data-ap]'); if(ap){ const q=ap.dataset.ap;
       if(q==='bannir'&&ap.dataset.sur!=='1'){ ap.dataset.sur='1'; ap.classList.add('ftsur'); ap.textContent='Bannir ?'; setTimeout(()=>{ if(ap.isConnected){ ap.dataset.sur=''; ap.classList.remove('ftsur'); ap.textContent='Bannir'; } },3500); return; }
@@ -561,6 +604,11 @@ function ftBind(view){
       if(q==='lsAjouter'){ const ip=card.querySelector('#ftLsIp').value.trim();
         if(!/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)){ toast('Donne une adresse du genre 192.168.1.30.'); return; }
         zLsMsg.textContent='Connexion à '+ip+'…'; zLsMsg.className='ftmsg'; ftpAppel('lsAjouter',ip); }
+      if(q==='voirTr') onglet('tr',true);
+      if(q==='allerPart') onglet('part',true);
+      if(q==='allerReg') onglet('reg',true);
+      if(q==='oublier'){ ftpAppel('ftpOublier',a.dataset.id); plie=''; rafraichir(); }
+      if(q==='oublierTout'){ if(a.dataset.sur!=='1'){ a.dataset.sur='1'; a.textContent='Effacer la liste ? Les fichiers restent.'; setTimeout(()=>{ if(a.isConnected){ a.dataset.sur=''; a.textContent='Effacer la liste'; } },3500); return; } ftpAppel('ftpOublier',''); toast('Liste effacée. Les fichiers sont toujours là.'); rafraichir(); }
       if(q==='qr'){ qr=!qr; etape=''; rafraichir(); }
       if(q==='renforce'){ ftGarde({renforce:!ftReglages().renforce}); haptic('key'); rafraichir(); }
       if(q==='wifiOuvrir'){ ftpAppel('ftpWifi','ouvrir'); setTimeout(rafraichir,300); }
@@ -680,8 +728,7 @@ function ftBind(view){
     rafraichir();
   };
 
-  rafraichir();
-  // pendant que l'écran est ouvert, on suit l'activité du partage
-  const minuteur=setInterval(function(){ if(!card.isConnected){ clearInterval(minuteur); return; }
-    if(dispo&&document.visibilityState!=='hidden') rafraichir(); },2500);
+  { const E=ftpJson('ftpEtat'), T=E&&E.transferts||[]; onglet(FT_ONG||(T.some(x=>x.etat==='cours')?'tr':'part')); }
+  // pendant que l'écran est ouvert, on suit le partage ; de plus près quand un fichier passe
+  (function suivre(){ setTimeout(()=>{ if(!card.isConnected) return; if(dispo&&document.visibilityState!=='hidden') rafraichir(); suivre(); },etat&&(etat.transferts||[]).some(x=>x.etat==='cours')?700:2500); })();
 }

@@ -1,4 +1,5 @@
 import fr.utillage.transfert.ClientFtp;
+import fr.utillage.transfert.Historique;
 import fr.utillage.transfert.ServeurFtp;
 
 import java.io.*;
@@ -56,6 +57,15 @@ public class EssaiTransfert {
         File retour = new File(local, "retour.bin");
         c.recevoirFichier(src.getName(), retour);
         verifier(empreinte(Files.readAllBytes(retour.toPath())).equals(empreinte(trois)), "RETR : retour intact");
+
+        // --- Historique : reçu puis envoyé, avec la taille, et relu après fermeture ---
+        java.util.List<Object> H = Historique.liste(); java.util.Map<?, ?> h0 = (java.util.Map<?, ?>) H.get(0), h1 = (java.util.Map<?, ?>) H.get(1);
+        verifier("envoye".equals(h0.get("sens")) && "recu".equals(h1.get("sens")) && src.getName().equals(h1.get("nom")) && "fini".equals(h1.get("etat")) && ((Long) h1.get("taille")) == trois.length, "historique : reçu puis envoyé, taille exacte");
+        File garde = new File(base, "transferts.json"); Historique.garder(garde); Historique.Ligne coupee = Historique.debut(Historique.RECU, "coupé.pdf", 100, "PC"); coupee.avance(40); coupee.clore("Interrompu"); coupee.fini("trop tard");
+        String gardee = new String(Files.readAllBytes(garde.toPath()), "UTF-8");
+        verifier(gardee.contains("coupé.pdf") && gardee.contains("\"echec\"") && !gardee.contains("trop tard"), "historique : un fichier coupé reste marqué interrompu, gardé sur le disque");
+        String idc = (String) ((java.util.Map<?, ?>) Historique.liste().get(0)).get("id"); Historique.oublier(idc); int reste = Historique.liste().size(); Historique.oublier(null);
+        verifier(reste == H.size() && Historique.liste().isEmpty() && arrive.isFile(), "historique : effacer une ligne, puis tout, sans toucher aux fichiers");
 
         // --- FTP : on ne sort pas du dossier partagé ---
         boolean refuse;

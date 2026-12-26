@@ -54,6 +54,7 @@ public class PontTransfert {
         this.activite = a; this.vue = v; this.dossier = dossier; this.prive = prive;
         dossier.mkdirs();
         FournisseurFichiers.racine(dossier);
+        Historique.garder(new File(a.getFilesDir(), "transferts.json"));     // hors du dossier partagé
     }
 
     public static File dossierParDefaut(Context c) {
@@ -113,7 +114,7 @@ public class PontTransfert {
             ServeurWeb w = ServiceFtp.web();
             o.put("actif", ServiceFtp.actif());
             o.put("port", s != null ? s.port() : 0);
-            o.put("version", "0.6.0");
+            o.put("version", "0.7.0");
             o.put("fermeDans", ServiceFtp.fermeDans());
             o.put("securite", WifiDirect.securiteReseau(activite));
             JSONObject wi = new JSONObject(); wi.put("possible", WifiDirect.possible(activite)); wi.put("etat", WifiDirect.etat()); wi.put("nom", WifiDirect.nom()); wi.put("motDePasse", WifiDirect.motDePasse()); wi.put("clients", WifiDirect.clients()); wi.put("raison", WifiDirect.raison()); o.put("wifi", wi);
@@ -151,6 +152,7 @@ public class PontTransfert {
                 }
             }
             o.put("fichiers", f);
+            o.put("transferts", new JSONArray(Json.ecrire(Historique.liste())));
             o.put("journal", new JSONArray(ServiceFtp.journal()));
             return o.toString();
         } catch (Exception e) {
@@ -269,6 +271,9 @@ public class PontTransfert {
         }
         return r.toString();
     }
+
+    /** Oublie une ligne de l'historique (son id), ou tout ce qui est terminé (texte vide). Les fichiers restent. */
+    @JavascriptInterface public void ftpOublier(String id) { Historique.oublier(id == null || id.isEmpty() ? null : id); }
 
     // ---------- fichiers du dossier partagé ----------
 
@@ -415,7 +420,8 @@ public class PontTransfert {
                     JSONObject p = new JSONObject();
                     p.put("action", "progres"); p.put("nom", nom); p.put("fait", fait); p.put("total", noms.length());
                     rappel("__ftpc", p.toString());
-                    c.envoyerFichier(f, nom);
+                    Historique.Ligne h = Historique.debut(Historique.ENVOYE, nom, f.length(), "Serveur " + o.optString("hote", ""));
+                    try { c.envoyerFichier(f, nom, h); h.fini(null); } finally { h.clore("Interrompu"); }
                     ServiceFtp.noter("Envoyé au serveur : " + nom);
                     fait++;
                 }

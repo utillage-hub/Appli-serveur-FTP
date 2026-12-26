@@ -473,7 +473,7 @@ public class ServeurFtp {
             dis("150 Envoi de " + f.getName() + " (" + f.length() + " octets)");
             Socket s = null;
             RandomAccessFile r = null;
-            enCours(1);
+            enCours(1); Historique.Ligne h = Historique.debut(Historique.ENVOYE, f.getName(), f.length(), "FTP " + ip);
             try {
                 s = donnees();
                 r = new RandomAccessFile(f, "r");
@@ -481,13 +481,13 @@ public class ServeurFtp {
                 OutputStream o = new BufferedOutputStream(s.getOutputStream(), 32768);
                 byte[] buf = new byte[32768];
                 int n;
-                while ((n = r.read(buf)) > 0) o.write(buf, 0, n);
-                o.flush();
+                while ((n = r.read(buf)) > 0) { o.write(buf, 0, n); h.avance(n); }
+                o.flush(); h.fini(null);
             } catch (IOException e) {
                 dis("426 Transfert interrompu");
                 return;
             } finally {
-                enCours(-1);
+                enCours(-1); h.clore("Interrompu");
                 if (r != null) try { r.close(); } catch (Exception ignore) { }
                 if (s != null) try { s.close(); } catch (Exception ignore) { }
             }
@@ -510,7 +510,7 @@ public class ServeurFtp {
             Socket s = null;
             RandomAccessFile r = null;
             boolean bon = false;
-            enCours(1);
+            enCours(1); Historique.Ligne h = Historique.debut(Historique.RECU, f.getName(), -1, "FTP " + ip);
             try {
                 s = donnees();
                 r = new RandomAccessFile(vers, "rw");
@@ -521,7 +521,7 @@ public class ServeurFtp {
                 while ((n = i.read(buf)) > 0) {
                     if (!tourne) throw new IOException("arrêté");
                     if ((depuis += n) > 8 << 20) { depuis = 0; if (racine.getUsableSpace() < ServeurWeb.GARDE) throw new IOException("plein"); }
-                    r.write(buf, 0, n);
+                    r.write(buf, 0, n); h.avance(n);
                 }
                 r.close(); r = null;
                 bon = tourne && (vers == f || vers.renameTo(f));
@@ -529,7 +529,7 @@ public class ServeurFtp {
             } catch (IOException e) {
                 try { dis("426 Transfert interrompu"); } catch (IOException parti) { /* client parti */ }
             } finally {
-                enCours(-1);
+                enCours(-1); if (bon) h.fini(f.getName()); else h.clore("Interrompu");
                 if (r != null) try { r.close(); } catch (Exception ignore) { }
                 if (!bon && vers != f) vers.delete();
                 if (s != null) try { s.close(); } catch (Exception ignore) { }

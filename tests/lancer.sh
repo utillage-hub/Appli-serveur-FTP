@@ -11,7 +11,7 @@ sortie=$(mktemp -d)
 javac -encoding UTF-8 -nowarn -d "$sortie" \
   "$src/ServeurFtp.java" "$src/ServeurWeb.java" "$src/ClientFtp.java" \
   "$src/Acces.java" "$src/Boite.java" "$src/Reseau.java" "$src/PagePartage.java" \
-  "$src/Json.java" "$src/IdentiteTls.java" "$src/LocalSend.java" \
+  "$src/Json.java" "$src/Historique.java" "$src/IdentiteTls.java" "$src/LocalSend.java" \
   "$ici/EssaiTransfert.java" "$ici/EssaiLocalSend.java" 2>&1 | grep -v "^Note:" || true
 echo "== FTP"
 java -Dfile.encoding=UTF-8 -cp "$sortie" EssaiTransfert

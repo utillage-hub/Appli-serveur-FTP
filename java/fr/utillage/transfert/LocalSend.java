@@ -408,7 +408,8 @@ public class LocalSend {
                 uq.put("sessionId", sid);
                 uq.put("fileId", j.getKey());
                 uq.put("token", String.valueOf(j.getValue()));
-                televerser(a, uq, x);
+                Historique.Ligne h = Historique.debut(Historique.ENVOYE, x.getName(), x.length(), a.alias);
+                try { televerser(a, uq, x, h); h.fini(null); } finally { h.clore("Interrompu"); }
                 fait++;
                 envoyes++;
                 noter("envoyé à " + a.alias + " : " + x.getName());
@@ -425,7 +426,7 @@ public class LocalSend {
         return fait;
     }
 
-    private void televerser(Appareil a, Map<String, String> q, File x) throws Exception {
+    private void televerser(Appareil a, Map<String, String> q, File x, Historique.Ligne h) throws Exception {
         HttpURLConnection c = connexion(a.ip, a.port, a.protocole, a.empreinte, "upload", q, 5000, 0);
         c.setRequestMethod("POST");
         c.setDoOutput(true);
@@ -435,7 +436,7 @@ public class LocalSend {
         InputStream in = new FileInputStream(x);
         try {
             byte[] b = new byte[65536]; int n;
-            while ((n = in.read(b)) > 0) o.write(b, 0, n);
+            while ((n = in.read(b)) > 0) { o.write(b, 0, n); h.avance(n); }
         } finally { in.close(); o.close(); }
         int code = c.getResponseCode();
         lireTout(code < 400 ? c.getInputStream() : c.getErrorStream());
@@ -726,21 +727,22 @@ public class LocalSend {
         String nom = nomSur(Json.texte(f, "fileName", "fichier"));
         File partiel = new File(dossier, ".localsend-" + fid + ".partiel");
         MessageDigest md = MessageDigest.getInstance("SHA-256");
-        OutputStream o = new BufferedOutputStream(new FileOutputStream(partiel), 65536);
+        final Historique.Ligne h = Historique.debut(Historique.RECU, nom, Json.nombre(f, "size", -1), se.alias);
+        OutputStream o = new BufferedOutputStream(new FileOutputStream(partiel), 65536) { public synchronized void write(byte[] b, int d, int k) throws IOException { super.write(b, d, k); h.avance(k); } };
         long n;
-        try { n = r.copierCorps(in, o, md, se); } catch (IOException e) { o.close(); partiel.delete(); throw e; }
+        try { n = r.copierCorps(in, o, md, se); } catch (IOException e) { h.clore("Interrompu"); o.close(); partiel.delete(); throw e; }
         o.close();
         String attendu = Json.texte(f, "sha256", null);
         if (attendu != null && !attendu.equalsIgnoreCase(hex(md.digest()))) {
-            partiel.delete();
+            partiel.delete(); h.clore("Arrivé abîmé");
             noter(nom + " : arrivé abîmé (SHA-256 différent), rejeté.");
             terminerFichier(se, fid, false);
             repondre(out, 422, msg("Empreinte SHA-256 différente"));
             return;
         }
         File cible = unique(nom);
-        if (!partiel.renameTo(cible)) { partiel.delete(); repondre(out, 500, msg("Écriture impossible")); return; }
-        recus++;
+        if (!partiel.renameTo(cible)) { partiel.delete(); h.clore("Écriture impossible"); repondre(out, 500, msg("Écriture impossible")); return; }
+        h.fini(cible.getName()); recus++;
         noter("reçu de " + se.alias + " : " + cible.getName() + " (" + n + " octets).");
         terminerFichier(se, fid, true);
         repondre(out, 200, null);

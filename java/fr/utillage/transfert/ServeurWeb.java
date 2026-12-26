@@ -51,7 +51,7 @@ public class ServeurWeb {
     private final Map<Socket, String> sockets = new HashMap<Socket, String>();
 
     /** Un fichier en cours de dépôt : invisible tant qu'il n'est pas entier. */
-    private static final class Depot { String jeton, appareil, nom; File tmp; long taille, recu, vu; }
+    private static final class Depot { String jeton, appareil, nom; File tmp; long taille, recu, vu; Historique.Ligne ligne; }
     private final Map<String, Depot> depots = new LinkedHashMap<String, Depot>();
 
     public ServeurWeb(File racine, int port, boolean ecriture, ServeurFtp.Journal journal, Acces acces) {
@@ -89,7 +89,7 @@ public class ServeurWeb {
         tourne = false;
         try { if (ecoute != null) ecoute.close(); } catch (Exception ignore) { }
         couper(null);
-        synchronized (depots) { for (Depot d : depots.values()) d.tmp.delete(); depots.clear(); }
+        synchronized (depots) { for (Depot d : depots.values()) { d.tmp.delete(); d.ligne.clore("Partage arrêté"); } depots.clear(); }
         acces.fermer();
     }
 
@@ -187,8 +187,8 @@ public class ServeurWeb {
         if (a == null) { texte(out, "401 Unauthorized", "Ce lien n'est plus valable. Reviens sur la page du partage."); return; }
         File f = parRef(p[0]); if (f == null) { texte(out, "404 Not Found", "Fichier introuvable."); return; }
         entete(out, "200 OK", "application/octet-stream", f.length(), "attachment; filename*=UTF-8''" + encoder(f.getName()));
-        InputStream fi = new FileInputStream(f); enCours(1);
-        try { byte[] b = new byte[65536]; int n; while (tourne && (n = fi.read(b)) > 0) out.write(b, 0, n); out.flush(); } finally { fi.close(); enCours(-1); }
+        InputStream fi = new FileInputStream(f); enCours(1); Historique.Ligne h = Historique.debut(Historique.ENVOYE, f.getName(), f.length(), a.nom);
+        try { byte[] b = new byte[65536]; int n; while ((n = fi.read(b)) > 0) { if (!tourne) throw new IOException("arrêté"); out.write(b, 0, n); h.avance(n); } out.flush(); h.fini(null); } finally { fi.close(); enCours(-1); h.clore("Interrompu"); }
         parti(f, a);
     }
 
@@ -199,7 +199,7 @@ public class ServeurWeb {
         entete(out, "200 OK", "application/octet-stream", 8 + t + trames * (4 + 16 + 1), null);
         byte[] nonce = new byte[24], tete = new byte[8], clair = new byte[TRAME + 1], sortie = new byte[4 + 16 + TRAME + 1]; hasard.nextBytes(tete); out.write(tete);
         System.arraycopy("partage1".getBytes(UTF8), 0, nonce, 0, 8); System.arraycopy(tete, 0, nonce, 8, 8);
-        InputStream fi = new FileInputStream(f); enCours(1);
+        InputStream fi = new FileInputStream(f); enCours(1); Historique.Ligne h = Historique.debut(Historique.ENVOYE, f.getName(), t, a.nom);
         try {
             long reste = t;
             for (long i = 0; i < trames; i++) {
@@ -207,10 +207,10 @@ public class ServeurWeb {
                 reste -= n; clair[0] = (byte) (i == trames - 1 ? 1 : 0); for (int k = 0; k < 8; k++) nonce[23 - k] = (byte) (i >>> (8 * k));
                 int l = n + 1 + 16; for (int k = 0; k < 4; k++) sortie[k] = (byte) (l >>> (24 - 8 * k));
                 Boite.fermer(clair, n + 1, nonce, a.boite, sortie, 4);
-                if (!tourne) throw new IOException("arrêté"); out.write(sortie, 0, 4 + l);
+                if (!tourne) throw new IOException("arrêté"); out.write(sortie, 0, 4 + l); h.avance(n);
             }
-            out.flush();
-        } finally { fi.close(); enCours(-1); }
+            out.flush(); h.fini(null);
+        } finally { fi.close(); enCours(-1); h.clore("Interrompu"); }
         parti(f, a);
     }
 
@@ -226,10 +226,11 @@ public class ServeurWeb {
         if (d.taille < 0 || d.taille > TAILLE_MAX) { texte(out, "413 Payload Too Large", "Fichier trop gros."); return; }
         long promis = 0; int siens = 0;
         synchronized (depots) {
-            for (java.util.Iterator<Depot> i = depots.values().iterator(); i.hasNext(); ) { Depot x = i.next(); if (System.currentTimeMillis() - x.vu > 600000) { x.tmp.delete(); i.remove(); } else { promis += x.taille - x.recu; if (x.appareil.equals(a.id)) siens++; } }
+            for (java.util.Iterator<Depot> i = depots.values().iterator(); i.hasNext(); ) { Depot x = i.next(); if (System.currentTimeMillis() - x.vu > 600000) { x.tmp.delete(); x.ligne.clore("Interrompu"); i.remove(); } else { promis += x.taille - x.recu; if (x.appareil.equals(a.id)) siens++; } }
             if (siens >= 4) { texte(out, "429 Too Many Requests", "Trop de dépôts à la fois."); return; }
             if (racine.getUsableSpace() - promis - d.taille < GARDE) { texte(out, "507 Insufficient Storage", "Plus assez de place sur le téléphone."); return; }
             byte[] j = new byte[12]; hasard.nextBytes(j); d.jeton = Acces.b64(j); d.tmp = new File(racine, "." + d.jeton + ".partiel"); if (!d.tmp.createNewFile()) throw new IOException("jeton");
+            d.ligne = Historique.debut(Historique.RECU, d.nom, d.taille, a.nom);
             depots.put(d.jeton, d);
         }
         if (d.taille == 0) finir(d, a);
@@ -246,15 +247,15 @@ public class ServeurWeb {
             if (acces.renforce()) { b = clair(b, a); if (b == null || b.length < 8) { texte(out, "400 Bad Request", "Morceau abîmé."); return; } long o = 0; for (int i = 0; i < 8; i++) o = o << 8 | (b[i] & 255); if (o != pos) { texte(out, "400 Bad Request", "Morceau abîmé."); return; } debut = 8; }
             if (pos + b.length - debut > d.taille || b.length == debut) { texte(out, "400 Bad Request", "Taille inattendue."); return; }
             RandomAccessFile r = new RandomAccessFile(d.tmp, "rw"); try { r.seek(pos); r.write(b, debut, b.length - debut); } finally { r.close(); }
-            d.recu += b.length - debut; d.vu = System.currentTimeMillis();
+            d.recu += b.length - debut; d.ligne.avance(b.length - debut); d.vu = System.currentTimeMillis();
         } finally { enCours(-1); }
         if (d.recu == d.taille) finir(d, a);
         json(out, "{\"recu\":" + d.recu + "}");
     }
 
     private void finir(Depot d, Acces.Appareil a) throws IOException {
-        synchronized (depots) { depots.remove(d.jeton); if (!tourne) { d.tmp.delete(); return; } File cible = libre(racine, d.nom); if (!d.tmp.renameTo(cible)) { d.tmp.delete(); throw new IOException("écriture impossible"); }
-            recus++; activite = System.currentTimeMillis(); note(cible.getName() + " reçu de " + a.nom + "."); }
+        synchronized (depots) { depots.remove(d.jeton); if (!tourne) { d.tmp.delete(); d.ligne.clore("Partage arrêté"); return; } File cible = libre(racine, d.nom); if (!d.tmp.renameTo(cible)) { d.tmp.delete(); d.ligne.clore("Écriture impossible"); throw new IOException("écriture impossible"); }
+            d.ligne.fini(cible.getName()); recus++; activite = System.currentTimeMillis(); note(cible.getName() + " reçu de " + a.nom + "."); }
     }
 
     // ---------- lire et répondre ----------

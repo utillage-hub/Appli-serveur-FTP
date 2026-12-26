@@ -13,6 +13,7 @@ en mode « application Android nécessaire ».
 | `ftpAssocier(texte)` | code QR lu sur l'ordinateur | `"1"` ou `null` | Relie un ordinateur sans appareil photo. *0.6.0* |
 | `ftpWifi(quoi)` | `ouvrir`, `fermer`, `reglage` | — | Wi-Fi direct, ou point d'accès d'Android. *0.6.0* |
 | `ftpMotDePasse()` | — | texte | Mot de passe au hasard. *0.6.0* |
+| `ftpOublier(id)` | id d'une ligne, ou `""` pour tout | — | Retire de l'historique ; les fichiers restent. *0.7.0* |
 | `ftpArreter()` | — | — | Ferme le partage et le service. |
 | `ftpEtat()` | — | voir plus bas | État complet, relu toutes les 2,5 s. |
 | `ftpTester()` | — | `[[ok, titre, détail], …]` | Le téléphone se connecte à lui-même (FTP et page). Bloque au plus 3 s. *Depuis 0.2.0.* |
@@ -36,6 +37,7 @@ en mode « application Android nécessaire ».
 
 - `fichiers[]` : `[{nom, taille, date}]`, `taille` à `-1` pour un dossier.
 - `journal[]` : les 60 dernières lignes, la plus récente en tête.
+- `transferts` : `[{id, sens: recu|envoye, nom, taille (-1 si inconnue), fait, qui, quand, etat: cours|fini|echec, raison}]`, le plus récent d'abord. *0.7.0*
 - `acces` : `{renforce, code, secret, appareils:[{id, nom, ip, etat, chiffres, la}]}` ; `wifi` : `{possible, etat, nom, motDePasse, clients, raison}` ;
   `securite` : `ouvert`, `faible`, `protege`, `entreprise`, `inconnu` ; `fermeDans` : minutes, ou -1. *0.6.0*
 - `connectes` : appareils qui ont la page ouverte en ce moment. *0.5.0*

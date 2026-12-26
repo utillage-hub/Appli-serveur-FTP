@@ -1,5 +1,15 @@
 # Historique
 
+## 0.7.0 — 26/12/2026
+- **Trois onglets** : Partager, **Transferts**, Réglages. Ce qui passe n'est plus mélangé à ce qui se règle.
+- **Transferts** : en cours avec leur avancement, reçus et envoyés, par jour, avec l'appareil d'en face et l'heure. Un toucher
+  pour ouvrir, partager ou retirer de la liste. Pastille sur l'onglet quand un fichier arrive.
+- `Historique.java` : une seule liste pour la page, le FTP, LocalSend et l'envoi vers un serveur. 200 lignes, gardées dans le
+  dossier privé de l'application, jamais visibles de l'autre appareil. Un transfert coupé reste marqué « Interrompu ».
+- Appareils reliés : Déconnecter et Bannir apparaissent en touchant l'appareil. La protection se règle dans Réglages, et ne revient
+  dans Partager que si le réseau le demande.
+- Pont : `ftpEtat().transferts`, `ftpOublier(id)`. L'hôte n'a rien à changer.
+
 ## 0.6.0 — 26/12/2026
 **Sécurité**, demandée après l'examen du 26/12. Chaque défaut a son essai (`tests/securite.py`, `tests/EssaiTransfert.java`).
 - **Page de partage protégée** : on entre par le code QR (secret de 32 octets, neuf à chaque partage, jamais envoyé sur le
