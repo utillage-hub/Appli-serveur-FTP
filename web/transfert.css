@@ -129,3 +129,16 @@
 .ftf .ftfn{flex:1 1 auto;min-width:0;border:0;background:none;color:var(--fg);text-align:left;padding:8px 8px 8px 0;font:600 1rem/1.3 var(--body);overflow-wrap:anywhere}button.ftfn{cursor:pointer}
 .ftf .ftfn i{font:400 .84rem var(--body)}.ftf .ftcase{min-width:44px;min-height:44px}.ftf .ftcase input{width:22px;height:22px}
 .ftic:focus-visible,button.ftfn:focus-visible{outline:2px solid var(--fg);outline-offset:-2px}
+
+/* 0.6.0 : réseau, protection, appareils reliés */
+.ftchoix{display:grid;grid-gap:12px;gap:12px}.ftchoix:empty,.ftapps:empty{display:none}.ftchoix .note{margin:0}
+.seg.ftnet,.seg.ftetp{display:flex;width:100%;box-sizing:border-box;margin:0}.ftnet button,.ftetp button{flex:1 1 0;min-height:48px}.ftetp{margin:8px 0!important}
+.ftprot{display:flex;align-items:center;width:100%;min-height:64px;text-align:left;border:1px solid var(--line);background:none;color:var(--fg);border-radius:16px;padding:8px 16px;cursor:pointer;font:inherit}
+.ftprot>span{flex:1 1 auto;min-width:0;padding-right:12px}.ftprot b{display:block;font:600 1rem var(--body)}.ftprot small{display:block;font:400 .86rem/1.3 var(--body);color:var(--muted)}.ftprot .tgl{flex:none;display:block}
+.ftprot[aria-checked="true"]{border-color:var(--red)}.note.ftalerte{color:var(--fg);font-weight:600}
+.ftwifi{border:1px solid var(--line);border-radius:16px;padding:12px 16px;display:grid;grid-gap:12px;gap:12px}.ftwifi p{margin:0;font-size:.92rem;line-height:1.45}.ftwifi p b{display:block;font-size:1rem}.ftwifi .btn,.ftlien{min-height:48px}
+.ftlien{width:100%;margin-top:8px}.ftcode{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);grid-gap:8px;gap:8px;margin-top:8px}.ftcode>*{background:var(--chip);border:0;border-radius:16px;padding:10px 12px;font:500 .84rem var(--body);color:var(--muted);text-align:left;min-width:0}
+.ftcode b{display:block;font:600 .98rem/1.3 var(--num);letter-spacing:-.01em;color:var(--fg);overflow-wrap:anywhere}.ftcode .ftsix{font-size:1.5rem;letter-spacing:.04em;white-space:nowrap}
+.ftapps{display:grid;grid-gap:12px;gap:12px}.ftchif{font:700 2.6rem/1.1 var(--num);letter-spacing:.06em;text-align:center;font-variant-numeric:tabular-nums}.ftrel h3{margin:0;font:600 1.05rem var(--display)}
+.ftrel .ftf{background:none;padding:8px 0;border-radius:0;border-bottom:1px solid var(--line);flex-wrap:wrap}.ftrel .ftfn{flex:1 1 140px;padding:0}.ftrel .btn{min-height:44px;padding:0 12px}.ftsur{background:var(--bad);color:#fff}
+@media (max-width:349px){.ftcode{grid-template-columns:minmax(0,1fr)}}

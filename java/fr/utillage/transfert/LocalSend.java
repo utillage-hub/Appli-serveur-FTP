@@ -559,10 +559,14 @@ public class LocalSend {
         demande = null;
     }
 
+    private final java.util.Set<String> bannis = Collections.synchronizedSet(new java.util.HashSet<String>());
+    public void bannir(String ip) { bannis.add(ip); }
+
     private void accepter() {
         while (tourne) {
             try {
                 final Socket s = serveur.accept();
+                if (!Reseau.permise(s) || bannis.contains(s.getInetAddress().getHostAddress())) { s.close(); continue; }
                 taches.execute(new Runnable() { public void run() { servir(s); } });
             } catch (IOException e) {
                 if (!tourne) return;
@@ -670,6 +674,7 @@ public class LocalSend {
                 d.fichiers.add(f);
                 d.total += Json.nombre(f, "size", 0);
             }
+            if (d.total < 0 || dossier.getUsableSpace() - d.total < ServeurWeb.GARDE) { repondre(out, 500, msg("Plus assez de place")); return; }
             demande = d;
             if (accordAuto) d.accord = Boolean.TRUE;
             else noter(alias + " veut t'envoyer " + d.fichiers.size() + " fichier(s) : à accepter ou refuser.");

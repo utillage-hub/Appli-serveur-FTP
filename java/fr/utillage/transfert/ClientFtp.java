@@ -74,6 +74,7 @@ public class ClientFtp {
     // ---------- dialogue ----------
 
     private String envoyer(String commande) throws IOException {
+        if (commande.indexOf('\r') >= 0 || commande.indexOf('\n') >= 0) throw new IOException("Nom refusé : il contient un saut de ligne");
         ecrit.write(commande + "\r\n");
         ecrit.flush();
         return lireReponse();
@@ -123,12 +124,9 @@ public class ClientFtp {
         int a = r.indexOf('('), b = r.indexOf(')', a);
         String[] n = r.substring(a + 1, b).split(",");
         if (n.length < 6) throw new IOException("Réponse passive incomprise : " + r);
-        String ip = n[0].trim() + "." + n[1].trim() + "." + n[2].trim() + "." + n[3].trim();
         int p = (Integer.parseInt(n[4].trim()) << 8) + Integer.parseInt(n[5].trim());
-        // certains serveurs derrière un routeur annoncent une adresse privée inutilisable :
-        // on garde celle qui a servi à se connecter
-        if (ip.startsWith("0.") || ip.startsWith("127.")) ip = ctrl.getInetAddress().getHostAddress();
-        return ouvrir(ip, p);
+        // l'adresse annoncée est ignorée : un serveur malhonnête pourrait nous envoyer frapper à une autre porte
+        return ouvrir(ctrl.getInetAddress().getHostAddress(), p);
     }
 
     private Socket ouvrir(String ip, int port) throws IOException {

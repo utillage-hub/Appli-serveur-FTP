@@ -1,5 +1,28 @@
 # Historique
 
+## 0.6.0 — 26/12/2026
+**Sécurité**, demandée après l'examen du 26/12. Chaque défaut a son essai (`tests/securite.py`, `tests/EssaiTransfert.java`).
+- **Page de partage protégée** : on entre par le code QR (secret de 32 octets, neuf à chaque partage, jamais envoyé sur le
+  réseau) ou par un code à 6 chiffres. Chaque demande est signée et ne peut pas être rejouée. 5 erreurs : bloqué 10 minutes.
+- **Protection renforcée**, en option et conseillée selon le réseau : tout est chiffré (XSalsa20-Poly1305), les deux écrans
+  montrent 6 chiffres à comparer, le code QR ne sert qu'une fois. Un ordinateur sans appareil photo affiche un code que le
+  téléphone vient lire.
+- **Appareils reliés** : accepter, déconnecter, bannir jusqu'à la fin du partage.
+- **Dépôt par morceaux** : intact ou rien, coupé net par « Arrêter », 200 Mo toujours laissés libres. Refus des autres sites.
+- **FTP éteint par défaut**, mot de passe tiré au hasard, TLS possible ou exigé, 5 essais, rien n'est jamais écrasé. Lecture
+  seule réparée (renommer passait).
+- **Fermeture automatique** après 15 minutes sans échange (réglable). Jamais par la 4G/5G ni un VPN.
+- LocalSend : « accepter sans demander » exige un code PIN ; place libre vérifiée.
+
+**Wi-Fi direct** : le téléphone crée son réseau, avec un code QR pour le rejoindre. Sans Internet ; avec Internet, l'écran mène au
+point d'accès d'Android. Notification : « Arrêter le partage » et « Couper le Wi-Fi direct », sans adresse ni code.
+
+Limites : la page arrive en HTTP. La protection renforcée arrête ceux qui écoutent ; quelqu'un capable de remplacer la page
+en route, sur un réseau qu'il contrôle, resterait un risque. **Android : compilé, pas encore essayé sur un téléphone.**
+
+À faire par l'hôte : permissions `CHANGE_WIFI_STATE`, `ACCESS_NETWORK_STATE`, `NEARBY_WIFI_DEVICES`, `ACCESS_FINE_LOCATION` et
+`ACCESS_COARSE_LOCATION` (jusqu'à Android 12) pour le Wi-Fi direct ; fonction `ftLireCode(phrase)` (promesse du texte lu).
+
 ## 0.5.0 — 26/12/2026
 - **Notification** : icône fixe (dossier et deux flèches) au lieu de la flèche animée d'Android, et bouton « Arrêter le
   partage » dans la barre.

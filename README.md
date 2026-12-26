@@ -21,7 +21,12 @@ projets. L'application hôte ne fait que l'intégrer.
 ```
 java/fr/utillage/transfert/
   ServeurFtp.java          serveur FTP passif, sans dépendance, avec un main() pour l'essayer sur un poste
-  ServeurWeb.java          serveur HTTP minimal : la page de partage, dépôt en multipart, téléchargement
+  ServeurWeb.java          serveur HTTP minimal : la page de partage, dépôt par morceaux, téléchargement
+  Acces.java               qui a le droit d'entrer : code, code QR, signatures, chiffres à comparer, bannis (0.6.0)
+  Boite.java               chiffrement des échanges (XSalsa20-Poly1305), sans dépendance (0.6.0)
+  Reseau.java              le partage ne répond qu'au réseau local (0.6.0)
+  WifiDirect.java          le téléphone crée son propre Wi-Fi (0.6.0)
+  PagePartage.java         la page servie, fabriquée par outils/construire.py : ne pas modifier à la main
   ClientFtp.java           client FTP passif : LIST, MLSD, STOR, reprise
   ServiceFtp.java          service de premier plan Android : garde le partage en vie, tient le WifiLock,
                            relit le manifeste installé et dit ce qui manque, se teste lui-même
@@ -37,6 +42,7 @@ web/
   qr.js                    encodeur de code QR écrit à la main (mode octet, correction M, versions 1 à 10)
   transfert.js             l'écran : parcours, QR, liste des fichiers, client, vérification point par point
   transfert.css            les styles, qui reprennent les variables de couleur du projet hôte
+  page/                    la source de la page ouverte par l'autre appareil
   sauvegarde-reseau.js     le panneau « Sauvegarde sur le NAS » et la sauvegarde automatique
   sauvegarde-reseau.css    ses styles (variables de couleur de l'hôte, sinon valeurs neutres)
 demo/                      application Android de test : un hôte minimal qui compile le module tel quel
@@ -132,13 +138,18 @@ l'écran voulu et `NasSauvegarde.auto({toast})` au démarrage. Aucune permission
 ## Sécurité
 
 - Le serveur refuse toute sortie du dossier partagé (vérification par chemin canonique).
-- Identifiant et mot de passe vides ouvrent le partage à tout le monde sur le réseau :
-  c'est annoncé dans l'écran.
-- Rien n'est chiffré : c'est un partage de réseau local, pas un transfert sur Internet.
+- **Protection simple** : personne n'entre sans le code QR ou le code à 6 chiffres. Les demandes sont signées, mais les
+  fichiers passent en clair sur le Wi-Fi : bien chez soi, ou par Wi-Fi direct (déjà chiffré par WPA2).
+- **Protection renforcée** : tout est chiffré et les deux écrans montrent les mêmes 6 chiffres. À prendre sur le Wi-Fi des
+  autres. L'écran la conseille selon le réseau.
+- **Ce qu'elle n'arrête pas** : la page elle-même arrive en HTTP. Quelqu'un qui tient le réseau et remplace la page en route
+  pourrait la piéger. En cas de doute, passer par le Wi-Fi direct.
+- Le FTP est éteint par défaut. Sans TLS, son mot de passe circule en clair : l'écran le dit.
+- Fermeture automatique, appareils à déconnecter ou bannir, arrêt immédiat depuis la notification.
 - Le partage ne survit pas à un arrêt du service : `START_NOT_STICKY`, pour ne jamais
   rouvrir un partage à l'insu de l'utilisateur.
 
 ## État
 
-Voir `CHANGELOG.md`. Hors Android : 16 + 23 + 28 essais, tous réussis. Sur téléphone : à confirmer avec
+Voir `CHANGELOG.md`. Hors Android : `tests/lancer.sh`, tous réussis (le vrai partage SMB demande impacket). Le Wi-Fi direct n'a pas encore été essayé en vrai. Sur téléphone : à confirmer avec
 l'application de test.

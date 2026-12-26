@@ -73,12 +73,34 @@ public class PontTransfert {
             JSONObject o = new JSONObject(json == null ? "{}" : json);
             ServiceFtp.reglerLocalSend(o.optBoolean("localsend", true), o.optString("alias", ""),
                     o.optString("pin", ""), o.optBoolean("accordAuto", false));
-            ServiceFtp.ouvrir(activite.getApplicationContext(), dossier, o.optInt("port", 2121),
-                    o.optString("utilisateur", ""), o.optString("motDePasse", ""), o.optBoolean("ecriture", true));
+            ServiceFtp.Choix x = new ServiceFtp.Choix();
+            x.port = o.optInt("port", 2121); x.minutes = o.optInt("minutes", 15); x.ecriture = o.optBoolean("ecriture", true);
+            x.renforce = o.optBoolean("renforce", false); x.accord = o.optBoolean("accord", false);
+            x.ftp = o.optBoolean("ftp", false); x.tls = o.optBoolean("tls", false); x.utilisateur = o.optString("utilisateur", ""); x.motDePasse = o.optString("motDePasse", "");
+            ServiceFtp.ouvrir(activite.getApplicationContext(), dossier, x);
             return "{\"ok\":true}";
         } catch (Exception e) {
             return erreur(e.getMessage() != null ? e.getMessage() : e.toString());
         }
+    }
+
+    // ---------- qui est relié (0.6.0) ----------
+
+    /** {id, quoi} : accepter, refuser, deconnecter ou bannir. */
+    @JavascriptInterface public void ftpAppareil(String json) {
+        Acces a = ServiceFtp.acces(); if (a == null) return;
+        try {
+            JSONObject o = new JSONObject(json); String id = o.optString("id"), q = o.optString("quoi");
+            if ("accepter".equals(q)) { a.repondre(id, true); ServiceFtp.activite(); } else if ("refuser".equals(q)) a.repondre(id, false); else if ("deconnecter".equals(q)) a.deconnecter(id); else if ("bannir".equals(q)) ServiceFtp.bannir(id);
+        } catch (Exception ignore) { }
+    }
+    /** Le téléphone a lu le code QR affiché par un ordinateur. "1" si c'en était un. */
+    @JavascriptInterface public String ftpAssocier(String texte) { Acces a = ServiceFtp.acces(); return a != null && a.associer(texte) ? "1" : null; }
+    /** Mot de passe tiré au hasard, pour le FTP. */
+    @JavascriptInterface public String ftpMotDePasse() { java.security.SecureRandom h = new java.security.SecureRandom(); String A = "abcdefghjkmnpqrstuvwxyz23456789"; StringBuilder b = new StringBuilder(); for (int i = 0; i < 10; i++) b.append(A.charAt(h.nextInt(A.length()))); return b.toString(); }
+    /** ouvrir, fermer, ou reglage (le point d'accès d'Android, avec Internet). */
+    @JavascriptInterface public void ftpWifi(String quoi) {
+        if ("ouvrir".equals(quoi)) WifiDirect.ouvrir(activite); else if ("fermer".equals(quoi)) WifiDirect.arreter(); else if ("reglage".equals(quoi)) WifiDirect.reglagePointAcces(activite);
     }
 
     @JavascriptInterface public void ftpArreter() { ServiceFtp.fermer(activite.getApplicationContext()); }
@@ -91,11 +113,21 @@ public class PontTransfert {
             ServeurWeb w = ServiceFtp.web();
             o.put("actif", ServiceFtp.actif());
             o.put("port", s != null ? s.port() : 0);
+            o.put("version", "0.6.0");
+            o.put("fermeDans", ServiceFtp.fermeDans());
+            o.put("securite", WifiDirect.securiteReseau(activite));
+            JSONObject wi = new JSONObject(); wi.put("possible", WifiDirect.possible(activite)); wi.put("etat", WifiDirect.etat()); wi.put("nom", WifiDirect.nom()); wi.put("motDePasse", WifiDirect.motDePasse()); wi.put("clients", WifiDirect.clients()); wi.put("raison", WifiDirect.raison()); o.put("wifi", wi);
+            Acces ac = ServiceFtp.acces();
+            if (ac != null && ServiceFtp.actif()) {
+                JSONObject q = new JSONObject(); q.put("renforce", ac.renforce()); q.put("code", ac.code()); q.put("secret", ac.secret()); JSONArray l = new JSONArray(); long t = System.currentTimeMillis();
+                for (Acces.Appareil x : ac.appareils()) { JSONObject e = new JSONObject(); e.put("id", x.id); e.put("nom", x.nom); e.put("ip", x.ip); e.put("etat", x.etat); e.put("chiffres", x.chiffres); e.put("la", t - x.vu < 15000); l.put(e); }
+                q.put("appareils", l); o.put("acces", q);
+            }
             o.put("portWeb", ServiceFtp.portWeb());
             o.put("adresses", new JSONArray(ServiceFtp.adresses()));
             o.put("dossier", dossier.getAbsolutePath());
             o.put("prive", prive);
-            o.put("ecriture", s != null ? s.ecriture() : JSONObject.NULL);
+            o.put("ecriture", w != null ? w.ecriture() : JSONObject.NULL);
             LocalSend ls = ServiceFtp.localSend();
             o.put("recus", (s != null ? s.recus() : 0) + (w != null ? w.recus() : 0) + (ls != null ? ls.recus() : 0));
             o.put("connectes", w != null ? w.connectes() : 0);     // navigateurs qui ont la page ouverte en ce moment
@@ -269,6 +301,7 @@ public class PontTransfert {
         new Thread(new Runnable() { public void run() {
             int n = 0;
             for (Uri u : uris) if (copier(u)) n++;
+            ServiceFtp.activite();
             rappel("__ftpAjout", String.valueOf(n));
         }}, "transfert-ajout").start();
         return true;

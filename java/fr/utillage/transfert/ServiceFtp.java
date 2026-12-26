@@ -42,7 +42,7 @@ public class ServiceFtp extends Service {
 
     private static final String CANAL = "transfert";
     private static final int NOTIF = 4201;
-    private static final String ARRETER = "fr.utillage.transfert.ARRETER";   // bouton de la notification
+    private static final String ARRETER = "fr.utillage.transfert.ARRETER", COUPER_WIFI = "fr.utillage.transfert.COUPER_WIFI";   // boutons de la notification
 
     private static ServeurFtp serveur;
     private static ServeurWeb web;          // page de partage : c'est elle que vise le code QR
@@ -63,7 +63,7 @@ public class ServiceFtp extends Service {
         lsActif = actif;
         lsAlias = alias == null || alias.trim().isEmpty() ? null : alias.trim();
         lsPin = pin == null || pin.trim().isEmpty() ? null : pin.trim();
-        lsAuto = accordAuto;
+        lsAuto = accordAuto && lsPin != null;     // accepter sans demander : seulement si un code protège l'entrée
     }
     public static LocalSend localSend() { return ls; }
     public static boolean localSendActif() { return lsActif; }
@@ -78,7 +78,22 @@ public class ServiceFtp extends Service {
 
     // ---------- accès depuis l'activité ----------
 
-    public static boolean actif() { return serveur != null && serveur.tourne(); }
+    public static boolean actif() { return web != null && web.tourne() || serveur != null && serveur.tourne(); }
+    private static volatile long fermeMs = 15 * 60000L, ouvertLe;
+    private static volatile ServiceFtp vivant;
+    /** Minutes restantes avant la fermeture automatique, -1 si elle est désactivée. */
+    public static int fermeDans() { if (fermeMs <= 0 || !actif()) return -1; return (int) Math.max(0, (fermeMs - (System.currentTimeMillis() - derniereActivite()) + 59999) / 60000); }
+    private static long derniereActivite() { long a = ouvertLe; ServeurWeb w = web; ServeurFtp f = serveur; if (w != null) a = Math.max(a, w.activite()); if (f != null) a = Math.max(a, f.activite()); return Math.max(a, touche); }
+    private static volatile long touche;
+    /** L'utilisateur se sert du partage depuis le téléphone (ajout de fichier…) : la fermeture automatique repart de zéro. */
+    public static void activite() { touche = System.currentTimeMillis(); }
+    public static Acces acces() { ServeurWeb w = web; return w == null ? null : w.acces(); }
+    /** Coupe un appareil et refuse son adresse partout : page, FTP et LocalSend. */
+    public static void bannir(String id) { ServeurWeb w = web; if (w == null) return; String ip = w.acces().bannir(id); if (ip == null) return; w.couper(ip); if (serveur != null) serveur.bannir(ip); if (ls != null) ls.bannir(ip); noter("Appareil banni : " + ip + "."); }
+    static void wifiChange() { ServiceFtp v = vivant; if (v != null) v.rafraichirNotification(); }
+
+    /** Ce que l'utilisateur a choisi à l'ouverture. */
+    public static final class Choix { public int port = 2121, minutes = 15; public String utilisateur = "", motDePasse = ""; public boolean ecriture = true, renforce, accord, ftp, tls; }
     public static ServeurFtp serveur() { return serveur; }
     public static ServeurWeb web() { return web; }
     public static int portWeb() { return web != null && web.tourne() ? web.port() : 0; }
@@ -107,30 +122,26 @@ public class ServiceFtp extends Service {
 
     /** Ouvre le partage. Lève une IOException si le port est pris, le dossier inaccessible,
      *  ou si Android refuse le service de premier plan. Dans ce cas, rien ne reste ouvert. */
-    public static void ouvrir(Context c, File racine, int port, String utilisateur, String mdp, boolean ecriture) throws IOException {
-        fermer(c);
+    public static void ouvrir(final Context c, File racine, final Choix x) throws IOException {
+        fermerServeurs();
         synchronized (journal) { journal.clear(); }
-        erreur = null;
+        erreur = null; ouvertLe = System.currentTimeMillis(); fermeMs = x.minutes * 60000L;
         List<String> manque = manques(c);
         if (!manque.isEmpty()) noter("Attention : " + manque.get(0));
-        ServeurFtp s = new ServeurFtp(racine, port, utilisateur, mdp, ecriture, new ServeurFtp.Journal() {
-            public void ligne(String t) { noter(t); }
-        });
-        s.demarrer();                       // échoue ici si le port est déjà pris : rien n'est démarré
-        serveur = s;
-        dossier = racine;
-        // le partage par navigateur vit sur le port suivant ; s'il échoue, le FTP marche quand même
-        try {
-            ServeurWeb w = new ServeurWeb(racine, port + 1, ecriture, new ServeurFtp.Journal() {
-                public void ligne(String t) { noter(t); }
-            });
-            w.demarrer();
-            web = w;
-        } catch (IOException e) {
-            web = null;
-            noter("Page navigateur indisponible (port " + (port + 1) + " occupé).");
-        }
-        if (lsActif) demarrerLocalSend(c.getApplicationContext(), s, racine, ecriture);
+        File[] restes = racine.listFiles(); if (restes != null) for (File f : restes) if (f.getName().startsWith(".") && f.getName().endsWith(".partiel")) f.delete();   // copies coupées une fois précédente
+        ServeurFtp.Journal j = new ServeurFtp.Journal() { public void ligne(String t) { noter(t); } };
+        ServeurWeb w = new ServeurWeb(racine, x.port + 1, x.ecriture, j, new Acces(x.renforce, x.accord));
+        w.demarrer();                       // échoue ici si le port est déjà pris : rien n'est démarré
+        web = w; dossier = racine;
+        // le FTP n'est ouvert que si on l'a demandé, et jamais sans mot de passe
+        if (x.ftp) try {
+            if (x.motDePasse.length() < 6) throw new IOException("mot de passe trop court");
+            ServeurFtp s = new ServeurFtp(racine, x.port, x.utilisateur, x.motDePasse, x.ecriture, j);
+            try { s.tls(IdentiteTls.chargerOuCreer(new File(c.getFilesDir(), "localsend")).contexteServeur().getSocketFactory(), x.tls || x.renforce); } catch (Exception e) { if (x.tls || x.renforce) throw new IOException("chiffrement indisponible"); }
+            s.demarrer(); serveur = s;
+        } catch (IOException e) { serveur = null; noter("FTP indisponible : " + e.getMessage() + "."); }
+        ServeurWeb s = w; File r = racine; boolean ecriture = x.ecriture;
+        if (lsActif) demarrerLocalSend(c.getApplicationContext(), s, r, ecriture);
         try {
             Intent i = new Intent(c, ServiceFtp.class);
             if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i); else c.startService(i);
@@ -144,7 +155,7 @@ public class ServiceFtp extends Service {
     }
 
     /** La première fois, la clé RSA se génère (1 à 3 s sur un téléphone) : hors du fil appelant. */
-    private static void demarrerLocalSend(final Context app, final ServeurFtp proprietaire, final File racine, final boolean ecriture) {
+    private static void demarrerLocalSend(final Context app, final ServeurWeb proprietaire, final File racine, final boolean ecriture) {
         new Thread(new Runnable() { public void run() {
             try {
                 IdentiteTls id = IdentiteTls.chargerOuCreer(new File(app.getFilesDir(), "localsend"));   // hors du dossier partagé
@@ -154,7 +165,7 @@ public class ServiceFtp extends Service {
                     public void ligne(String t) { noter(t); }
                 }).modele(marque).type("mobile").pin(lsPin).accordAuto(lsAuto).ecriture(ecriture);
                 l.demarrer();
-                if (serveur != proprietaire) { l.arreter(); return; }   // partage refermé pendant le démarrage
+                if (web != proprietaire) { l.arreter(); return; }   // partage refermé pendant le démarrage
                 ls = l;
             } catch (Exception e) {
                 noter("LocalSend indisponible : " + (e.getMessage() != null ? e.getMessage() : e.toString())
@@ -164,30 +175,31 @@ public class ServiceFtp extends Service {
     }
 
     public static void fermer(Context c) {
-        fermerServeurs();
+        fermerServeurs(); WifiDirect.arreter();
         try { c.stopService(new Intent(c, ServiceFtp.class)); } catch (Exception ignore) { }
     }
 
     /** Adresses IPv4 de l'appareil sur le réseau local, la plus probable en premier. */
     public static List<String> adresses() {
-        List<String> wifi = new ArrayList<String>(), autres = new ArrayList<String>();
+        List<String> direct = new ArrayList<String>(), wifi = new ArrayList<String>(), autres = new ArrayList<String>();
         try {
             Enumeration<NetworkInterface> cartes = NetworkInterface.getNetworkInterfaces();
             while (cartes != null && cartes.hasMoreElements()) {
                 NetworkInterface n = cartes.nextElement();
-                if (!n.isUp() || n.isLoopback()) continue;
                 String nom = n.getName() == null ? "" : n.getName();
+                if (!n.isUp() || n.isLoopback() || Reseau.interdite(nom)) continue;
                 Enumeration<InetAddress> ips = n.getInetAddresses();
                 while (ips.hasMoreElements()) {
                     InetAddress a = ips.nextElement();
                     if (!(a instanceof Inet4Address) || a.isLoopbackAddress() || a.isLinkLocalAddress()) continue;
-                    if (nom.startsWith("wlan") || nom.startsWith("ap") || nom.startsWith("swlan")) wifi.add(a.getHostAddress());
+                    if (nom.startsWith("p2p") && WifiDirect.ouvert()) direct.add(a.getHostAddress());     // notre propre réseau d'abord
+                    else if (nom.startsWith("wlan") || nom.startsWith("ap") || nom.startsWith("swlan")) wifi.add(a.getHostAddress());
                     else autres.add(a.getHostAddress());
                 }
             }
         } catch (Exception ignore) { }
-        wifi.addAll(autres);
-        return wifi.isEmpty() ? Collections.<String>emptyList() : wifi;
+        direct.addAll(wifi); direct.addAll(autres);
+        return direct.isEmpty() ? Collections.<String>emptyList() : direct;
     }
 
     // ---------- ce que l'application hôte a oublié ----------
@@ -248,7 +260,7 @@ public class ServiceFtp extends Service {
         if (!actif()) { r.add("0|Connexion à soi-même|Le partage est fermé."); return r; }
         if (ad.isEmpty()) { r.add("0|Connexion à soi-même|Aucune adresse Wi-Fi."); return r; }
         String ip = ad.get(0);
-        r.add(essai(ip, serveur.port(), null, "220", "Serveur FTP (" + ip + ":" + serveur.port() + ")"));
+        if (serveur != null) r.add(essai(ip, serveur.port(), null, "220", "Serveur FTP (" + ip + ":" + serveur.port() + ")"));
         if (portWeb() > 0) {
             r.add(essai(ip, portWeb(), "GET / HTTP/1.0\r\nHost: " + ip + "\r\n\r\n", "HTTP/1.", "Page navigateur (" + ip + ":" + portWeb() + ")"));
         }
@@ -291,11 +303,13 @@ public class ServiceFtp extends Service {
     public int onStartCommand(Intent intent, int drapeaux, int id) {
         if (intent != null && ARRETER.equals(intent.getAction())) {   // « Arrêter le partage » depuis la barre de notification
             noter("Partage arrêté depuis la notification.");
-            fermerServeurs();
+            fermerServeurs(); WifiDirect.arreter();
             stopForeground(true);
             stopSelf();
             return START_NOT_STICKY;
         }
+        if (intent != null && COUPER_WIFI.equals(intent.getAction())) { noter("Wi-Fi direct coupé depuis la notification."); WifiDirect.arreter(); rafraichirNotification(); return START_NOT_STICKY; }
+        vivant = this; veille.removeCallbacks(surveille); veille.postDelayed(surveille, 20000);
         if (!demarrerNotification()) return START_NOT_STICKY;
         try {
             WifiManager w = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
@@ -318,6 +332,26 @@ public class ServiceFtp extends Service {
         return START_NOT_STICKY;      // si Android nous arrête, on ne relance pas un partage à l'insu de l'utilisateur
     }
 
+    private final android.os.Handler veille = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable surveille = new Runnable() { public void run() {
+        if (vivant != ServiceFtp.this || !actif()) return;
+        if (fermeMs > 0 && System.currentTimeMillis() - derniereActivite() > fermeMs) {
+            erreur = "Partage refermé tout seul après " + fermeMs / 60000 + " minutes sans échange."; noter(erreur);
+            fermerServeurs(); WifiDirect.arreter(); stopForeground(true); stopSelf(); return;
+        }
+        rafraichirNotification(); veille.postDelayed(this, 20000);
+    } };
+    private String affiche = "";
+    private void rafraichirNotification() {
+        if (!actif()) return; String cle = etatCourt() + WifiDirect.etat(); if (cle.equals(affiche)) return; affiche = cle;
+        try { ((NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE)).notify(NOTIF, notification()); } catch (RuntimeException ignore) { }
+    }
+    /** Pas d'adresse ni de code ici : la notification se lit sur l'écran verrouillé. */
+    private static String etatCourt() {
+        Acces a = acces(); int n = 0, att = 0; if (a != null) for (Acces.Appareil x : a.appareils()) if (Acces.ATTENTE.equals(x.etat)) att++; else n++;
+        return (att > 0 ? "Un appareil attend ton accord" : n == 0 ? "Aucun appareil relié" : n == 1 ? "1 appareil relié" : n + " appareils reliés") + (WifiDirect.ouvert() ? " · Wi-Fi direct ouvert" : "");
+    }
+
     /** Passe le service au premier plan. Faux si Android refuse : tout est alors refermé. */
     private boolean demarrerNotification() {
         try {
@@ -328,30 +362,7 @@ public class ServiceFtp extends Service {
                 canal.setShowBadge(false);
                 nm.createNotificationChannel(canal);
             }
-            List<String> ip = adresses();
-            String texte = ip.isEmpty() ? "En attente du Wi-Fi"
-                    : (web != null && web.tourne() ? "http://" + ip.get(0) + ":" + web.port()
-                                                   : "ftp://" + ip.get(0) + ":" + (serveur != null ? serveur.port() : 2121));
-            Intent retour = ecranHote != null ? new Intent(this, ecranHote)
-                    : getPackageManager().getLaunchIntentForPackage(getPackageName());
-            PendingIntent ouvrir = retour == null ? null : PendingIntent.getActivity(this, 0, retour,
-                    Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
-
-            Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, CANAL) : new Notification.Builder(this);
-            b.setContentTitle("Partage de fichiers actif");
-            b.setContentText(texte);
-            // icône fixe : celle d'Android (stat_sys_upload) est animée et fait croire à un téléchargement sans fin
-            if (Build.VERSION.SDK_INT >= 23) b.setSmallIcon(icone()); else b.setSmallIcon(android.R.drawable.stat_sys_upload_done);
-            b.setOnlyAlertOnce(true);
-            b.setShowWhen(false);
-            PendingIntent arret = PendingIntent.getService(this, 1, new Intent(this, ServiceFtp.class).setAction(ARRETER),
-                    Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
-            b.addAction(new Notification.Action.Builder(null, "Arrêter le partage", arret).build());
-            b.setOngoing(true);
-            if (ouvrir != null) b.setContentIntent(ouvrir);
-            if (Build.VERSION.SDK_INT >= 21) b.setVisibility(Notification.VISIBILITY_PUBLIC);
-
-            Notification n = Build.VERSION.SDK_INT >= 16 ? b.build() : b.getNotification();
+            Notification n = notification(); affiche = etatCourt() + WifiDirect.etat();
             if (Build.VERSION.SDK_INT >= 29) {
                 startForeground(NOTIF, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
             } else {
@@ -368,6 +379,31 @@ public class ServiceFtp extends Service {
             stopSelf();
             return false;
         }
+    }
+
+    private Notification notification() {
+        Intent retour = ecranHote != null ? new Intent(this, ecranHote)
+                : getPackageManager().getLaunchIntentForPackage(getPackageName());
+        PendingIntent ouvrir = retour == null ? null : PendingIntent.getActivity(this, 0, retour,
+                Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
+
+        Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, CANAL) : new Notification.Builder(this);
+        b.setContentTitle("Partage de fichiers actif");
+        b.setContentText(etatCourt());
+        // icône fixe : celle d'Android (stat_sys_upload) est animée et fait croire à un téléchargement sans fin
+        if (Build.VERSION.SDK_INT >= 23) b.setSmallIcon(icone()); else b.setSmallIcon(android.R.drawable.stat_sys_upload_done);
+        b.setOnlyAlertOnce(true);
+        b.setShowWhen(false);
+        PendingIntent arret = PendingIntent.getService(this, 1, new Intent(this, ServiceFtp.class).setAction(ARRETER),
+                Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
+        b.addAction(new Notification.Action.Builder(null, "Arrêter le partage", arret).build());
+        if (WifiDirect.ouvert()) b.addAction(new Notification.Action.Builder(null, "Couper le Wi-Fi direct", PendingIntent.getService(this, 2, new Intent(this, ServiceFtp.class).setAction(COUPER_WIFI),
+                Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0)).build());
+        b.setOngoing(true);
+        if (ouvrir != null) b.setContentIntent(ouvrir);
+        if (Build.VERSION.SDK_INT >= 21) b.setVisibility(Notification.VISIBILITY_PUBLIC);
+
+        return b.build();
     }
 
     /** Un dossier et deux flèches, dessinés ici : le module n'a pas de ressources à faire recopier par l'hôte. */
@@ -405,7 +441,8 @@ public class ServiceFtp extends Service {
         try { if (verrouMulticast != null && verrouMulticast.isHeld()) verrouMulticast.release(); } catch (Exception ignore) { }
         verrouMulticast = null;
         verrouWifi = null;
-        fermerServeurs();
+        if (vivant == this) vivant = null; veille.removeCallbacks(surveille);
+        fermerServeurs(); WifiDirect.arreter();
         super.onDestroy();
     }
 

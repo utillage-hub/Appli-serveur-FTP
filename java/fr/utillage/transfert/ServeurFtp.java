@@ -2,8 +2,6 @@ package fr.utillage.transfert;
 
 import java.io.BufferedOutputStream;
 import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -32,8 +30,9 @@ import java.util.TimeZone;
  * clients FTP Android : connexion avec ou sans mot de passe, mode passif, listage simple
  * (LIST) et machine (MLSD), envoi, réception, reprise, renommage et suppression.
  *
- * Volontairement absents : le mode actif (PORT), qui ne traverse pas les box, et le
- * chiffrement, qui n'a pas de sens pour un partage de quelques minutes sur le Wi-Fi local.
+ * Le FTP simple fait passer mot de passe et fichiers en clair : il est éteint par défaut, et le partage par
+ * navigateur est à préférer. Avec tls(…), les clients qui le savent (FileZilla, WinSCP) chiffrent tout
+ * (« FTP explicite sur TLS ») ; on peut l'exiger. Volontairement absent : le mode actif (PORT).
  */
 public class ServeurFtp {
 
@@ -56,7 +55,22 @@ public class ServeurFtp {
     private volatile boolean tourne;
     private final List<Session> sessions = Collections.synchronizedList(new ArrayList<Session>());
 
-    private volatile int recus, envoyes;
+    private volatile int recus, envoyes, enCours;
+    private volatile long activite = System.currentTimeMillis();
+    private static final int CONNEXIONS = 12, PAR_ADRESSE = 6, ESSAIS = 5;
+    private static final long PAUSE_MS = 10 * 60000L;
+    private final java.util.Map<String, long[]> essais = new java.util.HashMap<String, long[]>();   // adresse → {erreurs, fin du blocage}
+    private final java.util.Set<String> bannis = Collections.synchronizedSet(new java.util.HashSet<String>());
+    private javax.net.ssl.SSLSocketFactory tls;
+    private boolean tlsExige;
+
+    /** Chiffrement TLS à la demande du client ; exige : refuse ceux qui ne chiffrent pas. */
+    public ServeurFtp tls(javax.net.ssl.SSLSocketFactory f, boolean exige) { tls = f; tlsExige = exige && f != null; return this; }
+    public long activite() { return enCours > 0 ? System.currentTimeMillis() : activite; }
+    public void bannir(String ip) { bannis.add(ip); synchronized (sessions) { for (Session x : new ArrayList<Session>(sessions)) if (ip.equals(x.ip)) x.fermer(); } }
+    private boolean bloque(String ip) { synchronized (essais) { long[] e = essais.get(ip); return e != null && e[1] > System.currentTimeMillis(); } }
+    private void rate(String ip) { synchronized (essais) { long[] e = essais.get(ip); if (e == null || (e[1] > 0 && e[1] < System.currentTimeMillis())) essais.put(ip, e = new long[2]); if (++e[0] >= ESSAIS) { e[1] = System.currentTimeMillis() + PAUSE_MS; note("Trop d'essais depuis " + ip + " : bloqué 10 minutes."); } } }
+    private synchronized void enCours(int d) { enCours += d; activite = System.currentTimeMillis(); }
 
     public ServeurFtp(File racine, int port, String utilisateur, String motDePasse, boolean ecriture, Journal journal) {
         this.racine = racine;
@@ -113,6 +127,9 @@ public class ServeurFtp {
             try {
                 Socket c = ecoute.accept();
                 c.setSoTimeout(300000);           // cinq minutes sans un mot : le client est parti
+                String ip = c.getInetAddress().getHostAddress(); int n = 0;
+                synchronized (sessions) { for (Session x : sessions) if (ip.equals(x.ip)) n++; }
+                if (!Reseau.permise(c) || bannis.contains(ip) || bloque(ip) || n >= PAR_ADRESSE || sessions.size() >= CONNEXIONS) { c.close(); continue; }
                 Session s = new Session(c);
                 sessions.add(s);
                 Thread t = new Thread(s, "ftp-client");
@@ -132,6 +149,7 @@ public class ServeurFtp {
         File f = new File(racine, p.startsWith("/") ? p.substring(1) : p);
         String bon = racine.getCanonicalPath(), vu = f.getCanonicalPath();
         if (!vu.equals(bon) && !vu.startsWith(bon + File.separator)) throw new IOException("Hors du dossier partagé");
+        for (String b : p.split("/")) if (b.startsWith(".") && b.length() > 1 && !"..".equals(b)) throw new IOException("Nom refusé");     // copies en cours et fichiers cachés
         return f;
     }
 
@@ -153,7 +171,10 @@ public class ServeurFtp {
     // ---------- une connexion ----------
 
     private class Session implements Runnable {
-        private final Socket ctrl;
+        private Socket ctrl;
+        private final String ip;
+        private boolean chiffre, donneesChiffrees;
+        private Socket transfert;
         private Writer out;
         private InputStream in;
         private String dossier = "/";
@@ -164,10 +185,11 @@ public class ServeurFtp {
         private long reprise;
         private String renommeDe;
 
-        Session(Socket s) { this.ctrl = s; }
+        Session(Socket s) { this.ctrl = s; this.ip = s.getInetAddress().getHostAddress(); }
 
         void fermer() {
             try { if (passif != null) passif.close(); } catch (Exception ignore) { }
+            try { if (transfert != null) transfert.close(); } catch (Exception ignore) { }
             try { ctrl.close(); } catch (Exception ignore) { }
         }
 
@@ -221,6 +243,16 @@ public class ServeurFtp {
             String arg = esp < 0 ? "" : ligne.substring(esp + 1).trim();
             if (mot.isEmpty()) return true;
 
+            if ("AUTH".equals(mot)) {
+                if (tls == null || chiffre || !(arg.equalsIgnoreCase("TLS") || arg.equalsIgnoreCase("TLS-C") || arg.equalsIgnoreCase("SSL"))) { dis("504 Non gere"); return true; }
+                dis("234 On chiffre");
+                ctrl = chiffrer(ctrl); in = ctrl.getInputStream(); out = new OutputStreamWriter(ctrl.getOutputStream(), UTF8); chiffre = true; identifie = false; nomDonne = "";
+                return true;
+            }
+            if ("PBSZ".equals(mot)) { dis(chiffre ? "200 PBSZ=0" : "503 AUTH d'abord"); return true; }
+            if ("PROT".equals(mot)) { if (!chiffre) dis("503 AUTH d'abord"); else if (arg.equalsIgnoreCase("P")) { donneesChiffrees = true; dis("200 Donnees chiffrees"); } else if (arg.equalsIgnoreCase("C") && !tlsExige) { donneesChiffrees = false; dis("200 Donnees en clair"); } else dis("534 Chiffrement exige"); return true; }
+            if (tlsExige && !chiffre && ("USER".equals(mot) || "PASS".equals(mot))) { dis("530 Ce partage exige FTP sur TLS (chiffrement explicite)"); return true; }
+
             if ("USER".equals(mot)) {
                 nomDonne = arg;
                 identifie = false;
@@ -234,9 +266,9 @@ public class ServeurFtp {
             }
             if ("PASS".equals(mot)) {
                 boolean nomOk = utilisateur.isEmpty() || utilisateur.equals(nomDonne) || "anonymous".equalsIgnoreCase(nomDonne);
-                identifie = nomOk && (motDePasse.isEmpty() || motDePasse.equals(arg));
+                identifie = !bloque(ip) && nomOk && (motDePasse.isEmpty() || Acces.egal(arg, motDePasse));
                 if (identifie) { note("Client identifie."); dis("230 Bienvenue"); }
-                else { note("Mot de passe refuse."); dis("530 Identifiants refuses"); }
+                else { rate(ip); note("Mot de passe refusé (" + ip + ")."); try { Thread.sleep(400); } catch (InterruptedException e) { return false; } dis("530 Identifiants refuses"); if (bloque(ip)) return false; }
                 return true;
             }
             if ("QUIT".equals(mot)) { dis("221 Au revoir"); return false; }
@@ -245,6 +277,7 @@ public class ServeurFtp {
             if ("FEAT".equals(mot)) {
                 dis("211-Extensions");
                 dis(" UTF8");
+                if (tls != null) { dis(" AUTH TLS"); dis(" PBSZ"); dis(" PROT"); }
                 dis(" SIZE");
                 dis(" MDTM");
                 dis(" MLST type*;size*;modify*;");
@@ -329,6 +362,7 @@ public class ServeurFtp {
                 if (liste == null) liste = new File[0];
                 StringBuilder b = new StringBuilder();
                 for (File f : liste) {
+                    if (f.getName().startsWith(".")) continue;
                     if ("NLST".equals(mot)) b.append(f.getName());
                     else if ("MLSD".equals(mot)) b.append(ligneMlsd(f));
                     else b.append(ligneList(f));
@@ -349,7 +383,7 @@ public class ServeurFtp {
                 if (!ecriture) { dis("550 Envoi interdit : le partage est en lecture seule"); return true; }
                 String nom = arg;
                 if ("STOU".equals(mot) || nom.isEmpty()) nom = "fichier-" + System.currentTimeMillis();
-                File f = reel(joindre(dossier, nom));
+                File f = reel(joindre(dossier, nom)); if (f.equals(racine) || f.isDirectory()) { dis("550 Nom refuse"); return true; }
                 ecrireFichier(f, "APPE".equals(mot));
                 return true;
             }
@@ -375,6 +409,7 @@ public class ServeurFtp {
                 return true;
             }
             if ("RNFR".equals(mot)) {
+                if (!ecriture) { dis("550 Renommage interdit : le partage est en lecture seule"); return true; }
                 File f = reel(joindre(dossier, arg));
                 if (!f.exists()) { dis("550 Introuvable"); return true; }
                 renommeDe = joindre(dossier, arg);
@@ -382,10 +417,12 @@ public class ServeurFtp {
                 return true;
             }
             if ("RNTO".equals(mot)) {
+                if (!ecriture) { dis("550 Renommage interdit : le partage est en lecture seule"); return true; }
                 if (renommeDe == null) { dis("503 RNFR d'abord"); return true; }
                 File de = reel(renommeDe), vers = reel(joindre(dossier, arg));
                 renommeDe = null;
-                if (de.renameTo(vers)) dis("250 Renomme"); else dis("550 Renommage impossible");
+                if (vers.exists() && !vers.equals(de)) { dis("553 Ce nom est deja pris"); return true; }
+                if (!de.equals(racine.getCanonicalFile()) && !de.equals(racine) && de.renameTo(vers)) dis("250 Renomme"); else dis("550 Renommage impossible");
                 return true;
             }
 
@@ -396,11 +433,20 @@ public class ServeurFtp {
         /** Récupère la connexion de données ouverte par PASV. */
         private Socket donnees() throws IOException {
             if (passif == null) throw new IOException("pas de mode passif");
-            Socket s = passif.accept();
-            s.setSoTimeout(300000);
+            Socket s;
+            for (;;) {     // seul l'appareil de la session peut prendre le canal de données
+                s = passif.accept(); if (ip.equals(s.getInetAddress().getHostAddress())) break; s.close();
+            }
+            s.setSoTimeout(60000); transfert = s;
+            if (donneesChiffrees) transfert = s = chiffrer(s);
             try { passif.close(); } catch (Exception ignore) { }
             passif = null;
             return s;
+        }
+
+        private Socket chiffrer(Socket s) throws IOException {
+            javax.net.ssl.SSLSocket x = (javax.net.ssl.SSLSocket) tls.createSocket(s, ip, s.getPort(), true);
+            x.setUseClientMode(false); x.setSoTimeout(30000); x.startHandshake(); x.setSoTimeout(300000); return x;
         }
 
         private void envoyerDonnees(byte[] contenu, String quoi) throws IOException {
@@ -427,6 +473,7 @@ public class ServeurFtp {
             dis("150 Envoi de " + f.getName() + " (" + f.length() + " octets)");
             Socket s = null;
             RandomAccessFile r = null;
+            enCours(1);
             try {
                 s = donnees();
                 r = new RandomAccessFile(f, "r");
@@ -440,6 +487,7 @@ public class ServeurFtp {
                 dis("426 Transfert interrompu");
                 return;
             } finally {
+                enCours(-1);
                 if (r != null) try { r.close(); } catch (Exception ignore) { }
                 if (s != null) try { s.close(); } catch (Exception ignore) { }
             }
@@ -453,33 +501,37 @@ public class ServeurFtp {
             long depart = reprise; reprise = 0;
             File parent = f.getParentFile();
             if (parent != null && !parent.exists()) parent.mkdirs();
+            if (f.getName().getBytes(UTF8).length > 240) { dis("553 Nom trop long"); return; }
+            if (racine.getUsableSpace() < ServeurWeb.GARDE) { dis("452 Plus assez de place sur le telephone"); return; }
+            boolean suite = ajout || depart > 0;
+            if (!suite && f.exists()) f = ServeurWeb.libre(parent, f.getName());           // on n'écrase jamais un fichier
+            File vers = suite ? f : new File(parent, "." + System.nanoTime() + ".partiel");   // invisible tant qu'il n'est pas entier
             dis("150 Reception de " + f.getName());
             Socket s = null;
-            OutputStream o = null;
+            RandomAccessFile r = null;
             boolean bon = false;
+            enCours(1);
             try {
                 s = donnees();
-                if (ajout || depart > 0) {
-                    RandomAccessFile r = new RandomAccessFile(f, "rw");
-                    r.seek(ajout ? r.length() : Math.min(depart, r.length()));
-                    InputStream i = s.getInputStream();
-                    byte[] buf = new byte[32768];
-                    int n;
-                    while ((n = i.read(buf)) > 0) r.write(buf, 0, n);
-                    r.close();
-                } else {
-                    o = new BufferedOutputStream(new FileOutputStream(f), 32768);
-                    InputStream i = s.getInputStream();
-                    byte[] buf = new byte[32768];
-                    int n;
-                    while ((n = i.read(buf)) > 0) o.write(buf, 0, n);
-                    o.flush();
+                r = new RandomAccessFile(vers, "rw");
+                if (suite) r.seek(ajout ? r.length() : Math.min(depart, r.length()));
+                InputStream i = s.getInputStream();
+                byte[] buf = new byte[32768];
+                int n; long depuis = 0;
+                while ((n = i.read(buf)) > 0) {
+                    if (!tourne) throw new IOException("arrêté");
+                    if ((depuis += n) > 8 << 20) { depuis = 0; if (racine.getUsableSpace() < ServeurWeb.GARDE) throw new IOException("plein"); }
+                    r.write(buf, 0, n);
                 }
-                bon = true;
+                r.close(); r = null;
+                bon = tourne && (vers == f || vers.renameTo(f));
+                if (!bon) dis("426 Transfert interrompu");
             } catch (IOException e) {
-                dis("426 Transfert interrompu");
+                try { dis("426 Transfert interrompu"); } catch (IOException parti) { /* client parti */ }
             } finally {
-                if (o != null) try { o.close(); } catch (Exception ignore) { }
+                enCours(-1);
+                if (r != null) try { r.close(); } catch (Exception ignore) { }
+                if (!bon && vers != f) vers.delete();
                 if (s != null) try { s.close(); } catch (Exception ignore) { }
             }
             if (!bon) return;

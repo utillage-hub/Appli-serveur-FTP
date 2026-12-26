@@ -1,11 +1,8 @@
 import fr.utillage.transfert.ClientFtp;
 import fr.utillage.transfert.ServeurFtp;
-import fr.utillage.transfert.ServeurWeb;
 
 import java.io.*;
-import java.net.HttpURLConnection;
 import java.net.Socket;
-import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.security.MessageDigest;
@@ -40,9 +37,7 @@ public class EssaiTransfert {
 
         ServeurFtp ftp = new ServeurFtp(partage, 0, "caisse", "outils", true, muet);
         ftp.demarrer();
-        ServeurWeb web = new ServeurWeb(partage, 0, true, muet);
-        web.demarrer();
-        System.out.println("FTP sur " + ftp.port() + ", web sur " + web.port() + ", dossier " + partage);
+        System.out.println("FTP sur " + ftp.port() + ", dossier " + partage);
 
         // --- FTP : aller-retour de 3 Mo, nom accentué ---
         System.out.println("FTP");
@@ -85,75 +80,40 @@ public class EssaiTransfert {
         boolean interdit = false;
         try { c2.envoyerFichier(src, "interdit.bin"); } catch (IOException e) { interdit = true; }
         verifier(interdit && !new File(partage, "interdit.bin").exists(), "lecture seule : STOR refusé");
+        // --- Sécurité ---
+        System.out.println("Sécurité");
+        Files.write(new File(partage, "a.txt").toPath(), "A".getBytes()); Files.write(new File(partage, "b.txt").toPath(), "B".getBytes());
+        verifier(dire(lecture.port(), "USER x", "RNFR a.txt", "RNTO b.txt").startsWith("550") && new File(partage, "a.txt").exists(), "lecture seule : renommer refusé");
         c2.fermer(); lecture.arreter();
-
-        // --- Web : page, dépôt multipart 4 Mo, téléchargement ---
-        System.out.println("Web");
-        String racine = "http://127.0.0.1:" + web.port();
-        HttpURLConnection h = (HttpURLConnection) new URL(racine + "/").openConnection();
-        String page = new String(h.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-        verifier(h.getResponseCode() == 200 && page.contains("multipart/form-data"), "page de partage servie avec le formulaire de dépôt");
-
-        verifier(web.connectes() == 1, "l'ordinateur qui a la page ouverte est compté");
-        Files.write(new File(partage, "ajoute \"plus tard\".txt").toPath(), "z".getBytes()); Files.write(new File(partage, ".cache.txt.partiel").toPath(), "z".getBytes());
-        h = (HttpURLConnection) new URL(racine + "/liste.json").openConnection();
-        String lj = new String(h.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-        verifier(lj.contains("ajoute \\\"plus tard\\\".txt") && !lj.contains("partiel"), "liste.json : fichier ajouté après coup visible, copie en cours cachée");
-
-        byte[] quatre = hasard(4 * 1024 * 1024, 2);
-        long t0 = System.currentTimeMillis();
-        int code = deposer(racine, new String[]{"photo chantier é.jpg", "../../sortie.txt"}, new byte[][]{quatre, "x".getBytes()});
-        long ms = System.currentTimeMillis() - t0;
-        verifier(code == 200, "POST /envoi de 2 fichiers (4 Mo) en " + ms + " ms");
-        File photo = new File(partage, "photo chantier é.jpg");
-        verifier(photo.isFile() && empreinte(Files.readAllBytes(photo.toPath())).equals(empreinte(quatre)), "4 Mo reçus intacts, nom accentué conservé");
-        verifier(new File(partage, "sortie.txt").isFile() && !new File(base, "sortie.txt").exists(), "nom ../../sortie.txt ramené dans le dossier");
-
-        h = (HttpURLConnection) new URL(racine + "/f/" + java.net.URLEncoder.encode(photo.getName(), "UTF-8").replace("+", "%20")).openConnection();
-        byte[] dl = h.getInputStream().readAllBytes();
-        verifier(empreinte(dl).equals(empreinte(quatre)), "téléchargement GET /f/… intact");
-
-        h = (HttpURLConnection) new URL(racine + "/f/..%2F..%2Fetc%2Fpasswd").openConnection();
-        verifier(h.getResponseCode() == 404, "GET /f/../../etc/passwd refusé");
-
-        ServeurWeb webLecture = new ServeurWeb(partage, 0, false, muet);
-        webLecture.demarrer();
-        verifier(deposer("http://127.0.0.1:" + webLecture.port(), new String[]{"non.txt"}, new byte[][]{"n".getBytes()}) == 403
-                && !new File(partage, "non.txt").exists(), "lecture seule : dépôt web refusé (403)");
-        webLecture.arreter();
-
-        // --- Arrêt propre : les ports se libèrent ---
-        int pf = ftp.port(), pw = web.port();
-        ftp.arreter(); web.arreter();
-        Thread.sleep(200);
-        boolean libre = true;
-        for (int p : new int[]{pf, pw}) {
-            try { new Socket("127.0.0.1", p).close(); libre = false; } catch (IOException e) { }
-        }
-        verifier(libre, "après arrêt, plus rien n'écoute");
+        verifier(dire(ftp.port(), "USER caisse", "PASS outils", "RNFR a.txt", "RNTO b.txt").startsWith("553") && new String(Files.readAllBytes(new File(partage, "b.txt").toPath())).equals("B"), "renommer n'écrase pas un autre fichier");
+        ClientFtp c3 = new ClientFtp(); c3.connecter("127.0.0.1", ftp.port(), "caisse", "outils"); c3.envoyerFichier(new File(partage, "a.txt"), "b.txt");
+        verifier(new File(partage, "b (1).txt").exists() && new String(Files.readAllBytes(new File(partage, "b.txt").toPath())).equals("B"), "déposer n'écrase pas un autre fichier");
+        boolean piege = false; try { c3.aller("x\r\nDELE a.txt"); } catch (IOException e) { piege = new File(partage, "a.txt").exists(); }
+        verifier(piege, "client : nom avec saut de ligne refusé"); c3.fermer();
+        fr.utillage.transfert.IdentiteTls id = fr.utillage.transfert.IdentiteTls.chargerOuCreer(new File(base, "cle"));
+        ServeurFtp sur = new ServeurFtp(partage, 0, "caisse", "secret", true, muet).tls(id.contexteServeur().getSocketFactory(), true); sur.demarrer();
+        verifier(dire(sur.port(), "USER caisse").startsWith("530"), "TLS exigé : le client en clair est refusé");
+        ProcessBuilder pb = new ProcessBuilder("curl", "-s", "-k", "--ssl-reqd", "--user", "caisse:secret", "ftp://127.0.0.1:" + sur.port() + "/a.txt", "--noproxy", "*"); pb.redirectErrorStream(true); Process pr = pb.start();
+        verifier(new String(pr.getInputStream().readAllBytes()).equals("A") && pr.waitFor() == 0, "TLS : curl récupère un fichier, tout chiffré");
+        pb = new ProcessBuilder("curl", "-s", "-k", "--ssl-reqd", "--user", "caisse:secret", "-T", src.getPath(), "ftp://127.0.0.1:" + sur.port() + "/tls.bin", "--noproxy", "*"); pr = pb.start(); pr.waitFor(); File tb = new File(partage, "tls.bin");
+        verifier(tb.isFile() && empreinte(Files.readAllBytes(tb.toPath())).equals(empreinte(trois)), "TLS : curl dépose 3 Mo intacts"); sur.arreter();
+        for (int k = 0; k < 5; k++) dire(ftp.port(), "USER caisse", "PASS faux" + k);
+        verifier(dire(ftp.port(), "USER caisse", "PASS outils").isEmpty(), "après 5 mots de passe faux, l'adresse est bloquée, même avec le bon");
+        Socket ouvert = new Socket("127.0.0.1", ftp.port());
+        int pf = ftp.port(); ftp.arreter(); Thread.sleep(200);
+        boolean libre = true; try { new Socket("127.0.0.1", pf).close(); libre = false; } catch (IOException e) { }
+        verifier(libre, "après arrêt, plus rien n'écoute"); ouvert.close();
 
         System.out.println(ok + " réussis, " + ko + " échoués");
         System.exit(ko == 0 ? 0 : 1);
     }
 
-    static int deposer(String racine, String[] noms, byte[][] contenus) throws Exception {
-        String sep = "----essai" + System.nanoTime();
-        HttpURLConnection h = (HttpURLConnection) new URL(racine + "/envoi").openConnection();
-        h.setDoOutput(true);
-        h.setRequestMethod("POST");
-        h.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + sep);
-        ByteArrayOutputStream b = new ByteArrayOutputStream();
-        for (int k = 0; k < noms.length; k++) {
-            b.write(("--" + sep + "\r\nContent-Disposition: form-data; name=\"f\"; filename=\"" + noms[k]
-                    + "\"\r\nContent-Type: application/octet-stream\r\n\r\n").getBytes(StandardCharsets.UTF_8));
-            b.write(contenus[k]);
-            b.write("\r\n".getBytes());
-        }
-        b.write(("--" + sep + "--\r\n").getBytes());
-        h.setFixedLengthStreamingMode(b.size());
-        h.getOutputStream().write(b.toByteArray());
-        int code = h.getResponseCode();
-        try { (code < 400 ? h.getInputStream() : h.getErrorStream()).readAllBytes(); } catch (Exception ignore) { }
-        return code;
+    /** Envoie des commandes et rend la dernière réponse, vide si la connexion est refusée ou coupée. */
+    static String dire(int port, String... c) {
+        try (Socket s = new Socket("127.0.0.1", port)) {
+            s.setSoTimeout(4000); BufferedReader r = new BufferedReader(new InputStreamReader(s.getInputStream(), StandardCharsets.UTF_8)); String l = r.readLine(); if (l == null) return "";
+            for (String x : c) { s.getOutputStream().write((x + "\r\n").getBytes(StandardCharsets.UTF_8)); l = r.readLine(); if (l == null) return ""; }
+            return l;
+        } catch (IOException e) { return ""; }
     }
 }

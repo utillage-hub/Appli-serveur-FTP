@@ -8,7 +8,11 @@ en mode « application Android nécessaire ».
 | Méthode | Entrée | Sortie | Rôle |
 |---|---|---|---|
 | `ftpDispo()` | — | `"1"` | Le natif sait partager. |
-| `ftpDemarrer(json)` | `{port, utilisateur, motDePasse, ecriture, localsend, alias, pin, accordAuto}` | `{ok:true}` ou `{ok:false, erreur}` | Ouvre le partage. |
+| `ftpDemarrer(json)` | `{port, utilisateur, motDePasse, ecriture, localsend, alias, pin, accordAuto}`, et *0.6.0* `{ftp, tls, renforce, accord, minutes}` | `{ok:true}` ou `{ok:false, erreur}` | Ouvre le partage. |
+| `ftpAppareil(json)` | `{id, quoi}` : `accepter`, `refuser`, `deconnecter`, `bannir` | — | Décide pour un appareil. *0.6.0* |
+| `ftpAssocier(texte)` | code QR lu sur l'ordinateur | `"1"` ou `null` | Relie un ordinateur sans appareil photo. *0.6.0* |
+| `ftpWifi(quoi)` | `ouvrir`, `fermer`, `reglage` | — | Wi-Fi direct, ou point d'accès d'Android. *0.6.0* |
+| `ftpMotDePasse()` | — | texte | Mot de passe au hasard. *0.6.0* |
 | `ftpArreter()` | — | — | Ferme le partage et le service. |
 | `ftpEtat()` | — | voir plus bas | État complet, relu toutes les 2,5 s. |
 | `ftpTester()` | — | `[[ok, titre, détail], …]` | Le téléphone se connecte à lui-même (FTP et page). Bloque au plus 3 s. *Depuis 0.2.0.* |
@@ -32,6 +36,8 @@ en mode « application Android nécessaire ».
 
 - `fichiers[]` : `[{nom, taille, date}]`, `taille` à `-1` pour un dossier.
 - `journal[]` : les 60 dernières lignes, la plus récente en tête.
+- `acces` : `{renforce, code, secret, appareils:[{id, nom, ip, etat, chiffres, la}]}` ; `wifi` : `{possible, etat, nom, motDePasse, clients, raison}` ;
+  `securite` : `ouvert`, `faible`, `protege`, `entreprise`, `inconnu` ; `fermeDans` : minutes, ou -1. *0.6.0*
 - `connectes` : appareils qui ont la page ouverte en ce moment. *0.5.0*
 - `erreur` : dernière raison d'échec (service refusé par Android, arrêt forcé), ou `null`. *0.2.0*
 - `manque[]` : ce qui manque à l'application hôte, en phrases (manifeste, permission
